@@ -57,3 +57,16 @@ export function typeOf(tags: string[]): { icon: string; label: string; rank: num
   return section ? { icon: section.icon, label: section.label, rank: all.indexOf(section) }
     : { icon: "🏷️", label: tag.charAt(0).toUpperCase() + tag.slice(1), rank: all.length };
 }
+
+/** Placeholders for a generated list: {{children}} for everything directly inside the card, {{children:item}} for one type. */
+export const LIST = /\{\{\s*children\s*(?::([^{}]*))?\}\}/i;
+export const listOf = (tag: string) => `{{children:${tag}}}`;
+
+/** Whether cards with these tags are of the type written in a placeholder: a tag, or the name of its section. */
+export function isOfType(tags: string[], type: string): boolean {
+  const tag = tags[mainTag(tags)];
+  if (tag === undefined) return false;
+  const section = sectionNamed(type);
+  return sameTag(tag, type) || (section !== undefined && section === sectionOf(tag));
+}
+export const sectionNamed = (type: string) => all.find((s) => [s.tag, s.dir, s.label].some((name) => sameTag(name, type)));

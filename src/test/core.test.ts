@@ -68,13 +68,69 @@ test("with a single type, the line above the list is its heading", () => {
   assert.equal(listed("Shops:\n{{children}}"), "Shops:\nLocations:\n- The Drowned Bell\n- Net loft\nFactions:\n- Gulls");
 });
 
+test("a list of one type, in any card", () => {
+  const guild = "factions/ferry-guild.md", write = (rel: string, body: string) => saveCard(u, rel, hash(u.read(rel)), { fields: {}, body });
+  const listed = (name: string) => exported().find((e) => e.name === name)!.content.replace(/(- [^:\n]*):.*/g, "$1").trim();
+  write(guild, "Staff:\n{{children:character}}\n\nWhere: {{ children : Locations }}\n\n{{children:item}}");
+  assert.equal(listed("Ferry Guild"), "Staff:\n- Ines Corran\n\nWhere: - Ticket booth");
+  write(guild, "{{children:location}}\n{{children:character}}");
+  assert.equal(listed("Ferry Guild"), "Locations:\n- Ticket booth\nCharacters:\n- Ines Corran");
+  write(guild, "Only {{children:item}}"); // nothing is added: the choice is made
+  assert.equal(cardNamed("Ferry Guild").body, "Only {{children:item}}");
+
+  write("_index.md", "All.\n\n{{children}}");
+  createCard(u, { name: "Loose", to: "_inbox" });
+  assert.equal(listed("Saltmere"), "All.\n\nCharacters:\n- Bram Tillery\n- Odile Marsh\nLocations:\n- Harbor\n- Cliff-top\nFactions:\n- Ferry Guild");
+});
+
+test("checks report a list of an unknown type", () => {
+  const messages = (body: string) => {
+    saveCard(u, HARBOR, hash(u.read(HARBOR)), { fields: {}, body });
+    return lint(u.loadAll(), u.config()).filter((p) => p.path === HARBOR).map((p) => p.message).join();
+  };
+  assert.match(messages("{{children:charcter}}"), /unknown type.*Did you mean \{\{children:character\}\}/);
+  assert.match(messages("{{children:}}"), /unknown type/);
+  assert.match(messages("{{childen}} {{children}}"), /\{\{childen\}\} is not a list/);
+  assert.equal(messages("{{children:Items}} {{children:lore}}"), "");
+  imported("Dream", ["Sea Omen"]);
+  assert.equal(messages("{{children:sea omen}}"), "");
+});
+
+test("importing again keeps the lists of one type", () => {
+  const guild = "factions/ferry-guild.md", body = "Old.\n\n{{children:location}}\n\n{{children:character}}\n\nItems:\n{{children:item}}";
+  saveCard(u, guild, hash(u.read(guild)), { fields: {}, body });
+  importJson(u, uploaded());
+  const data = exported();
+  online(data, "Ferry Guild", (e) => { e.content = e.content.replace("Old.", "New."); });
+  assert.deepEqual(importJson(u, data).conflicts, []);
+  assert.equal(cardNamed("Ferry Guild").body, body.replace("Old.", "New."));
+});
+
+test("a world card from layout 2 keeps its export", () => {
+  const settings = readFileSync(u.settings, "utf8"), before = exported();
+  importJson(u, uploaded());
+  replace("_index.md", "{{children:location}}", "{{children}}");
+  writeFileSync(u.settings, settings.replace("layout: 3", "layout: 2"));
+  writeFileSync(u.sync, readFileSync(u.sync, "utf8").replaceAll("{{children:location}}", "{{children}}"));
+  const harbor = u.read(HARBOR);
+  imported("Zone", ["areas"]); // not the folder of the first layout
+  assert.ok(existsSync(join(upgrade(u)!, "world", "_index.md")));
+  assert.match(u.read("_index.md"), /\{\{children:location\}\}/);
+  assert.deepEqual([u.read(HARBOR), cardNamed("Zone").rel], [harbor, "areas/zone.md"]);
+  assert.equal(exported().find((e) => e.name === "Saltmere")!.content, before.find((e) => e.name === "Saltmere")!.content);
+  const data = exported();
+  online(data, "Saltmere", (e) => { e.content = "New. " + e.content; });
+  assert.deepEqual(importJson(u, data).conflicts, []);
+  assert.match(cardNamed("Saltmere").body, /^New\. [\s\S]*\{\{children:location\}\}$/);
+});
+
 test("the world card lists its locations, has the world tag and survives an import", () => {
   const world = exported()[5]!;
   assert.deepEqual([world.name, world.tags], ["Saltmere", ["world"]]);
   assert.match(world.content, /\nLocations:\n- Harbor: Crescent .*\n- Cliff-top: Windswept.*$/);
   importJson(u, uploaded());
   assert.equal(importJson(u, exported()).messages.length, 0);
-  assert.match(u.read("_index.md"), /\{\{children\}\}/);
+  assert.match(u.read("_index.md"), /\{\{children:location\}\}/);
   assert.doesNotMatch(u.read("_index.md"), /tags/);
 });
 
@@ -526,7 +582,7 @@ test("the first import after an upload links the ids and brings the online edits
   assert.deepEqual([odile.id, odile.meta.activationScript, odile.janitor], ["id-1", "return 1", { future: { a: 1 } }]);
   assert.match(odile.body, / More\.$/);
   assert.match(cardNamed("Harbor").body, /midnight[\s\S]*\n\{\{children\}\}$/);
-  assert.match(cardNamed("Saltmere Isle").body, /^New\.[\s\S]*\n\{\{children\}\}$/);
+  assert.match(cardNamed("Saltmere Isle").body, /^New\.[\s\S]*\n\{\{children:location\}\}$/);
   assert.match(u.read("characters/bram-tillery.md"), /# "the last ferryman"/);
   assert.equal(u.loadAll().length, local.length);
   assert.deepEqual(exported().map((e) => e.content), data.map((e) => e.content));
@@ -750,7 +806,7 @@ test("a world with areas and places is converted, after a copy, without changing
 
   const copy = new Universe(backup);
   assert.deepEqual(copy.paths().map((p) => copy.read(p)), files);
-  assert.match(readFileSync(u.settings, "utf8"), /name: Isle # mine\nlayout: 2/);
+  assert.match(readFileSync(u.settings, "utf8"), /name: Isle # mine\nlayout: 3/);
   assert.equal(upgrade(u), undefined);
   // Nothing to convert: only marked, without a copy. Then a section that happens to be named "areas" is left alone.
   const other = join(dir, "plain");

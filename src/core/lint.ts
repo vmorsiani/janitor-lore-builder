@@ -1,5 +1,6 @@
 import { type Card, CHILDREN, DEFAULTS, FRIENDLY, tokens } from "./card.js";
 import { childrenOf, render } from "./export.js";
+import { isOfType, LIST, listOf, LOCATIONS, SECTIONS, sectionNamed } from "./sections.js";
 import { closest } from "./similar.js";
 import type { Config } from "./universe.js";
 
@@ -54,8 +55,16 @@ export function lint(cards: Card[], config: Config): Problem[] {
         if (config.genericKeys.has(k.toLowerCase())) warn(`very generic exclusion "${k}", it blocks the entry too often`);
       }
     }
-    if (!c.body.includes(CHILDREN) && childrenOf(c, cards).length) {
-      warn(c.isWorld ? `there are locations but ${CHILDREN} is missing from the text` : `there are cards inside but ${CHILDREN} is missing from the text`);
+    const inside = LIST.test(c.body) ? [] : childrenOf(c, cards);
+    if (c.isWorld && inside.some((i) => i.dir === LOCATIONS)) warn(`there are locations but ${listOf("location")} is missing from the text`);
+    if (!c.isWorld && inside.length) warn(`there are cards inside but ${CHILDREN} is missing from the text`);
+    for (const placeholder of new Set(c.body.match(/\{\{\s*child[^{}]*\}\}/gi))) {
+      const m = LIST.exec(placeholder), type = m?.[1]?.trim();
+      if (!m) warn(`${placeholder} is not a list, write ${CHILDREN} or ${listOf("character")}`);
+      else if (type !== undefined && !sectionNamed(type) && !cards.some((o) => isOfType(o.tags, type))) {
+        const near = closest(type.toLowerCase(), SECTIONS.map((s) => s.tag), 0.75);
+        warn(`${placeholder}: unknown type, so this list is empty${near ? `. Did you mean ${listOf(near)}?` : `. For example, write ${listOf("character")}`}`);
+      }
     }
   }
   for (const [k, rels] of keyOwners) {

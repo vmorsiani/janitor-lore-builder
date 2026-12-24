@@ -5,7 +5,7 @@ import type { InsideTo, Moved, NewCard, Placed } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import { folderName } from "../core/names.js";
-import { CHARACTERS, LOCATIONS, mainTag, sameTag, sectionIn, SECTIONS, typeOf, withMainTag } from "../core/sections.js";
+import { CHARACTERS, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag } from "../core/sections.js";
 import type { Trashed } from "../core/trash.js";
 import { ancestorsOf, DRAFTS, folderOf, INBOX, insideOf, isCardPath, isInside, parentOf, placeOf, topOf, WORLD_CARD } from "../core/tree.js";
 import type { FolderList, Opened, WorldInfo } from "../core/worlds.js";
@@ -129,6 +129,13 @@ const value = (card: CardView, field: string) => {
   const fields = drafts.get(card.path)?.fields;
   return fields && field in fields ? fields[field] : card.meta[field];
 };
+/** Whether a list can show this card: the one of its parent, or directly in a section, the one of the world. Locations are its usual list. */
+const isListed = (card: CardView) => {
+  if (parentOf(card.path) || folderOf(card.path) === LOCATIONS) return true;
+  const world = cardAt(WORLD_CARD), dir = folderOf(card.path);
+  return world !== undefined && dir !== "" && !dir.startsWith("_")
+    && [...bodyOf(world).matchAll(new RegExp(LIST, "gi"))].some(([, type]) => type === undefined || isOfType(tagsOf(card), type));
+};
 const bodyOf = (card: CardView) => drafts.get(card.path)?.body ?? card.body;
 const nameOf = (card: CardView) => String(value(card, "name") ?? card.name);
 const tagsOf = (card: CardView) => ((value(card, "tags") as unknown[] | null) ?? card.folderTags).map(String);
@@ -195,7 +202,7 @@ async function save(path = openPath) {
     if (card) draft.hash = card.hash;
     renderActions();
   } else if (path === openPath && draft.body !== undefined && cardAt(path)?.body !== draft.body.trim()) {
-    renderEditor(); // {{children}} was added to the text
+    renderEditor(); // a list was added to the text
   }
 }
 
@@ -413,7 +420,6 @@ function childrenByPlace(): Map<string, string[]> {
 function cardButton(card: CardView): HTMLElement {
   const own = preview.problems.filter((p) => p.path === card.path), by = offBy(card.path), world = card.path === WORLD_CARD;
   const level = own.some((p) => p.level === "error") ? "error" : own.length ? "warning" : undefined;
-  const isListed = parentOf(card.path) !== undefined || folderOf(card.path) === LOCATIONS;
   // Not a <button>: Firefox does not let users drag buttons.
   const button = h("div", {
     className: `card${isOff(card) ? " off" : ""}`,
@@ -428,7 +434,7 @@ function cardButton(card: CardView): HTMLElement {
     drafts.has(card.path) && h("span", { className: "mark" }, "unsaved"),
     isDraft(card.path) && h("span", { className: "mark", title: "Exported as disabled" }, "draft"),
     isOff(card) && h("span", { className: "mark", title: by ? `Off because ${nameOf(by)} is off` : "Disabled" }, by ? "parent off" : "off"),
-    isListed && !isOff(card) && !bodyOf(card).trim() && h("span", { className: "mark", title: "It has no text: only a line in a list" }, "list only"),
+    isListed(card) && !isOff(card) && !bodyOf(card).trim() && h("span", { className: "mark", title: "It has no text: only a line in a list" }, "list only"),
     level && h("span", { className: `mark ${level}`, title: own.map((p) => p.message).join("\n") }, level === "error" ? "error" : String(own.length)));
   button.dataset.key = card.path;
   button.setAttribute("role", "button");
@@ -671,6 +677,23 @@ function placeInput(card: CardView): HTMLSelectElement {
   return select;
 }
 
+/** Explains the automatic lists, and inserts one in the text so that nobody has to learn how to write it. */
+function listHelp(card: CardView, body: HTMLTextAreaElement): HTMLElement {
+  const used = [...new Set(state.cards.map((c) => { const tags = tagsOf(c); return tags[mainTag(tags)]?.trim() ?? ""; }))];
+  const tags = [...SECTIONS.map((s) => s.tag), ...used.filter((t) => t && !sectionNamed(t) && !/[{}]/.test(t))];
+  const select = h("select", { ariaLabel: "Insert a list" }, h("option", { value: "" }, "Insert a list…"),
+    h("option", { value: "{{children}}" }, "All types"),
+    ...tags.map((t) => h("option", { value: listOf(t) }, `${typeOf([t]).icon} ${typeOf([t]).label} only`)));
+  select.onchange = () => {
+    body.setRangeText(select.value, body.selectionStart, body.selectionEnd, "end");
+    select.value = "";
+    changeBody(current(card), body.value);
+    body.focus();
+  };
+  return h("div", { className: "list-help" }, select, h("span", {},
+    `{{children}} becomes the list of ${card.path === WORLD_CARD ? "all the cards directly in the sections" : "all the cards directly inside this one"}. {{children:character}} keeps only one type.`));
+}
+
 function renderEditor() {
   const card = cardAt(openPath);
   formPath = openPath;
@@ -684,10 +707,7 @@ function renderEditor() {
     return;
   }
   const world = card.path === WORLD_CARD, parent = parentOf(card.path), by = offBy(card.path);
-  const isListed = parent !== undefined || folderOf(card.path) === LOCATIONS;
-  const textLabel = world ? "Text sent to the model ({{children}} becomes the list of the locations)"
-    : allInside(card.path).length ? "Text sent to the model ({{children}} becomes the list of the cards inside)"
-    : parent ? "Text sent to the model (empty: only a line in the list of the card that contains it)" : "Text sent to the model";
+  const textLabel = !world && !allInside(card.path).length && parent ? "Text sent to the model (empty: only a line in the list of the card that contains it)" : "Text sent to the model";
   const body = h("textarea", { className: "body", value: bodyOf(card) });
   body.oninput = () => changeBody(current(card), body.value);
   const logic = h("select", { value: "" }, ...Object.entries(LOGIC_LABELS).map(([v, label]) => h("option", { value: v }, label)));
@@ -709,7 +729,7 @@ function renderEditor() {
       !world && field("Type", typeInput(card)),
       !world && field("Place in the tree", placeInput(card), "wide"),
       field("Position in the lorebook", numberInput(card, "order", "last"))),
-    isListed && h("div", { className: "row" },
+    isListed(card) && h("div", { className: "row" },
       field(parent ? `Short description in the list of ${nameAt(parent)}` : "Short description in the world's list",
         textInput(card, "summary", "Without it, only the name is listed"), "wide"),
       field("Rank in the list", numberInput(card, "rank", "last"))),
@@ -718,6 +738,7 @@ function renderEditor() {
     field("With secondary keys, trigger only if", logic),
     h("label", { className: "field" },
       h("span", {}, textLabel, count), body),
+    (world || allInside(card.path).length > 0 || LIST.test(bodyOf(card))) && listHelp(card, body),
     actions,
     h("details", { open: detailsOpen, ontoggle: (e) => { detailsOpen = (e.target as HTMLDetailsElement).open; } },
       h("summary", {}, "Advanced"),
@@ -729,7 +750,7 @@ function renderEditor() {
         field("Minimum messages", numberInput(card, "minMessages", "0"))),
       h("div", { className: "row" }, tagInput(card, "tags", "Tags", card.folderTags)),
       keptFields(card)),
-    h("details", { open: bodyOf(card).includes("{{children}}") }, h("summary", {}, "Text as the model gets it"), rendered),
+    h("details", { open: LIST.test(bodyOf(card)) }, h("summary", {}, "Text as the model gets it"), rendered),
     h("div", { className: "path" }, `world/${card.path}`, h("br"), `id: ${card.meta.id ?? "none yet, JanitorAI assigns it on upload"}`)));
   renderActions();
   renderCount();
@@ -1166,8 +1187,8 @@ async function openPage() {
   const events = new EventSource(`/api/events?world=${encodeURIComponent(worldRoot)}`);
   events.onmessage = () => { $("connection").textContent = ""; void attempt(() => refresh()); };
   events.onerror = () => { $("connection").textContent = "Lore Builder is not running anymore. Start it again to continue."; };
-  if (backup) await ask("Your world was converted", "OK",
-    h("p", {}, "Any card can now contain other cards. Your areas and their places are now ordinary locations, still inside each other, and their list is now written {{children}}. The ids did not change."),
+  if (backup) await ask("Your world was updated", "OK",
+    h("p", {}, "Its cards are now stored the way this version expects: any card can contain others, and automatic lists are written {{children}}, or {{children:location}} for a single type. The ids did not change."),
     h("p", {}, "A copy of the world as it was before is in:"), h("div", { className: "path" }, backup));
 }
 void attempt(openPage);

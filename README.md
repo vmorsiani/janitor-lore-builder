@@ -82,7 +82,7 @@ One Markdown file is one entry: a YAML header, then the text sent to the model.
 | Field | Role |
 |---|---|
 | `name`, `keys` | name and trigger words |
-| `summary` | its short description in the list of the card that contains it (for a location in its section, of the world) |
+| `summary` | its short description in the list of the card that contains it (directly in a section, of the world) |
 | `rank` | its position in that list |
 | `order` | position in the lorebook (becomes `priority` and `insertion_order`); without it, last |
 | `secondary` + `logic` | secondary keys: `and_any`, `not_any`, `and_all`, `not_all` |
@@ -102,9 +102,11 @@ Nothing from JanitorAI is lost on the way. Scripts, inclusion groups and extensi
     Locations:
     - Ticket booth: Painted hut at the end of the quay, open at dawn and at dusk
 
-When all of them have the same type, a line written just above `{{children}}` is used as the heading instead. In the card of the world, `{{children}}` is the list of the locations of its section.
+To choose what goes where, `{{children:character}}` lists only the characters, `{{children:location}}` only the locations, and so on with any type. A text can have several lists. In the editor, **Insert a list** under the text writes them for you. The checks warn about a type that does not exist.
 
-A card with cards inside always has this list: the editor and `import` add it at the end of the text when it is missing. A card **without a text** is only a line in that list. **With a text and `keys`**, it is also an entry.
+When a list has a single type, a line written just above it is used as the heading instead. In the card of the world, `{{children}}` lists all the cards directly in the sections, which can be long: a new world starts with `{{children:location}}`.
+
+A card with cards inside always has a list: the editor and `import` add `{{children}}` at the end of the text when there is none of either form. A card **without a text** is only a line in that list. **With a text and `keys`**, it is also an entry.
 
 ## Sections and tags
 
@@ -133,7 +135,7 @@ You can upload the export, change entries on JanitorAI (scripts, for example), t
 
 - Only the fields changed online are updated. What you changed here in the meantime is kept.
 - If the same field changed on both sides, the editor shows both versions and asks. On the command line, use `--keep local` or `--keep online`. A text that you do not keep goes to the trash can.
-- `{{children}}` stays in place, unless the generated list itself was edited online: you are asked then too.
+- `{{children}}` and the lists of one type stay in place, unless the generated list itself was edited online: you are asked then too.
 - If an entry's card is in the trash can, you are asked whether to restore it (on the command line, `--skip-trashed` leaves it there).
 - Entries created online go to the section of their tag, or to `world/_inbox` without a tag. `import` never deletes a card, it only reports the ones missing online.
 
@@ -141,7 +143,7 @@ This relies on `dist/sync.json`. Without it, any difference is asked for, becaus
 
 ## Worlds from an earlier version
 
-Worlds used to have areas (`areas/<name>/_index.md`) with places (`poi/*.md`), and the lists `{{areas}}` and `{{pois}}`. They are converted the first time they are opened: areas and places become ordinary locations, still inside each other, and the lists become `{{children}}`. Ids and settings do not change. A copy of the world as it was is kept in its `.backup/` folder. `layout` in `world.yaml` tells that it is done.
+The first worlds used to have areas (`areas/<name>/_index.md`) with places (`poi/*.md`), and the lists `{{areas}}` and `{{pois}}`. They are converted the first time they are opened: areas and places become ordinary locations, still inside each other, and the lists become `{{children}}`, or `{{children:location}}` in the card of the world. Ids and settings do not change. A copy of the world as it was is kept in its `.backup/` folder. `layout` in `world.yaml` tells that it is done.
 
 ## Limits
 

@@ -133,6 +133,8 @@ aside { border-left: 1px solid var(--line); display: flex; flex-direction: colum
 .row .field { flex: 1 1 120px; }
 .row .wide { flex: 3 1 260px; }
 .body { min-height: 260px; line-height: 1.55; }
+.list-help { display: flex; align-items: center; gap: 10px; margin-top: -6px; color: var(--muted); font-size: 12px; }
+.list-help select { flex: none; }
 .path { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .count { float: right; font-variant-numeric: tabular-nums; }
 .count.over { color: var(--error); font-weight: 600; }

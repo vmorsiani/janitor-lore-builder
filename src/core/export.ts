@@ -1,16 +1,16 @@
-import { type Card, CHILDREN, compare, DEFAULTS, LOGIC, LoreError, type Meta, tokens } from "./card.js";
+import { type Card, compare, DEFAULTS, LOGIC, LoreError, type Meta, tokens } from "./card.js";
 import { lint, type Problem } from "./lint.js";
 import { idProblems } from "./ids.js";
-import { LOCATIONS, typeOf } from "./sections.js";
+import { isOfType, LIST, typeOf } from "./sections.js";
 import { recordExport } from "./sync.js";
 import { ancestorsOf } from "./tree.js";
 import { type Universe, writeAtomic } from "./universe.js";
 
 const byRank = (a: Card, b: Card) => a.rank - b.rank || compare(a.name, b.name);
 
-/** The enabled cards directly inside a card, in list order. For the world, its locations. */
+/** The enabled cards directly inside a card, in list order. For the world, the cards directly in its sections. */
 export const childrenOf = (card: Card, cards: Card[]) =>
-  cards.filter((c) => c.enabled && (card.isWorld ? c.dir === LOCATIONS : c.parent === card.rel)).sort(byRank);
+  cards.filter((c) => c.enabled && (card.isWorld ? c.isListed && !c.parent : c.parent === card.rel)).sort(byRank);
 
 /** The cards that contain this one, the closest first. */
 export const parentsOf = (card: Card, cards: Card[]): Card[] =>
@@ -20,24 +20,30 @@ export const parentsOf = (card: Card, cards: Card[]): Card[] =>
 export const isOn = (card: Card, cards: Card[]) => card.enabled && parentsOf(card, cards).every((c) => c.enabled);
 
 /** Whether part of the text is generated, so that an exported text must not replace it. */
-export const isGenerated = (card: Card) => card.body.includes(CHILDREN);
+export const isGenerated = (card: Card) => LIST.test(card.body);
 
 /**
- * The list each placeholder of the card stands for: the cards inside it, under the name of their type.
- * With a single type, a text just above the placeholder is already its heading.
+ * The list each placeholder of the card stands for: the cards inside it, or only those of one type, under the name
+ * of their type. With a single type, a text just above the placeholder is already its heading.
  */
 export function listsOf(card: Card, cards: Card[]): Record<string, string> {
-  if (!isGenerated(card)) return {};
-  const groups = new Map<string, { rank: number; lines: string[] }>();
-  for (const c of childrenOf(card, cards)) {
-    const { label, rank } = typeOf(c.tags), group = groups.get(label) ?? { rank, lines: [] };
-    group.lines.push(c.summary ? `- ${c.name}: ${c.summary}` : `- ${c.name}`);
-    groups.set(label, group);
+  const lists: Record<string, string> = {}, inside = isGenerated(card) ? childrenOf(card, cards) : [];
+  for (const m of card.body.matchAll(new RegExp(LIST, "gi"))) {
+    const [placeholder, type] = m;
+    if (placeholder in lists) continue;
+    const groups = new Map<string, { rank: number; lines: string[] }>();
+    for (const c of inside) {
+      if (type !== undefined && !isOfType(c.tags, type)) continue;
+      const { label, rank } = typeOf(c.tags), group = groups.get(label) ?? { rank, lines: [] };
+      group.lines.push(c.summary ? `- ${c.name}: ${c.summary}` : `- ${c.name}`);
+      groups.set(label, group);
+    }
+    const above = /([^\n]+)\n?$/.exec(card.body.slice(0, m.index))?.[1]?.trim();
+    const hasHeading = groups.size === 1 && above && !above.endsWith("}}");
+    lists[placeholder] = [...groups].sort(([a, x], [b, y]) => x.rank - y.rank || compare(a, b))
+      .flatMap(([label, { lines }]) => (hasHeading ? lines : [`${label}:`, ...lines])).join("\n");
   }
-  const hasHeading = groups.size === 1 && /[^\n]\n?$/.test(card.body.slice(0, card.body.indexOf(CHILDREN)));
-  const list = [...groups].sort(([a, x], [b, y]) => x.rank - y.rank || compare(a, b))
-    .flatMap(([label, { lines }]) => (hasHeading ? lines : [`${label}:`, ...lines])).join("\n");
-  return { [CHILDREN]: list };
+  return lists;
 }
 
 /** The text sent to the model, with {{children}} replaced with its list. */

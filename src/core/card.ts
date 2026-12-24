@@ -1,5 +1,5 @@
 import { Document, isCollection, isMap, isScalar, parseDocument, type Tags, visit } from "yaml";
-import { LOCATIONS, sectionIn } from "./sections.js";
+import { sectionIn } from "./sections.js";
 import { DRAFTS, folderOf, parentOf, topOf, WORLD_CARD } from "./tree.js";
 
 export type Meta = Record<string, unknown>;
@@ -7,7 +7,7 @@ export type Meta = Record<string, unknown>;
 /** An error to show to the user as is, without a stack trace. */
 export class LoreError extends Error {}
 
-/** Placeholder for the generated list of the cards inside a card. In the card of the world, the locations. */
+/** Placeholder for the list of all the cards inside a card. See LIST in sections.ts for the others. */
 export const CHILDREN = "{{children}}";
 
 /** JanitorAI defaults: cards only store the values that differ. */
@@ -79,8 +79,8 @@ export class Card {
   get isDraft() { return topOf(this.rel) === DRAFTS; }
   /** Whether it is exported. Without a text, a card is only a line in a list. */
   get isEntry() { return this.body !== ""; }
-  /** Whether it can be in a generated list: the one of its parent, or for a location, the one of the world. */
-  get isListed() { return this.parent !== undefined || this.dir === LOCATIONS; }
+  /** Whether it can be in a generated list: the one of its parent, or directly in a section, the one of the world. */
+  get isListed() { return this.dir !== "" && !this.dir.startsWith("_") || this.parent !== undefined; }
 
   /** Tags implied by the section, at any depth. */
   get folderTags(): string[] {
