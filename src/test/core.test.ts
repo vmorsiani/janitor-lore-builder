@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS, parseCard, formatCard } from "../core/card.js";
+import { diffWords } from "../core/diff.js";
 import { ConflictError, createCard, moveCard, saveCard, trashCard } from "../core/edit.js";
 import { build } from "../core/export.js";
 import { importJson } from "../core/import.js";
@@ -243,6 +244,15 @@ test("build stops when an id was changed, erased or is gone, unless accepted", (
   assert.match(r.idErrors[0]!.message, /gone/);
   assert.equal(r.json, undefined);
   assert.ok(build(u, true).json);
+});
+
+test("diff marks the words that are only on one side", () => {
+  const marked = (a: string, b: string) => diffWords(a, b).map((side) => side.map((p) => (p.changed ? `[${p.text}]` : p.text)).join(""));
+  assert.deepEqual(marked("He always refuses to sail.", "He refuses to swim far. Ever."), ["He [always ]refuses to [sail].", "He refuses to [swim far. Ever]."]);
+  assert.deepEqual(marked("same", "same"), ["same", "same"]);
+  assert.deepEqual(marked("", "new"), ["", "[new]"]);
+  const long = (w: string) => Array.from({ length: 5000 }, (_, i) => w + i).join(" ");
+  assert.equal(diffWords(long("a"), long("b"))[1].map((p) => p.text).join(""), long("b"));
 });
 
 test("simulator: secondary keys, whole words, constant", () => {

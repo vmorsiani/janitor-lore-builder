@@ -1,5 +1,6 @@
 import type { CardView, Home, Preview, State } from "../api.js";
 import type { Meta } from "../core/card.js";
+import { diffWords, type Piece } from "../core/diff.js";
 import type { NewCard } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
@@ -598,20 +599,24 @@ async function copyJson(acceptIds = false): Promise<void> {
 /** Asks which version to keep of each field changed on both sides. Undefined if the user cancels. */
 async function settle(conflicts: ImportResult["conflicts"]): Promise<Record<string, Side> | undefined> {
   const radios: HTMLInputElement[] = [];
-  const option = (key: string, side: Side, title: string, text: string) => {
+  const option = (key: string, side: Side, title: string, text: Piece[]) => {
     const radio = h("input", { type: "radio", name: key, value: side, required: true });
     radios.push(radio);
-    return h("label", { className: "version" }, h("span", {}, radio, title), h("pre", {}, text));
+    return h("label", { className: "version" }, h("span", {}, radio, title), h("pre", {},
+      ...text.map((p) => p.changed ? h("mark", {}, p.text.replaceAll("\n", "↵\n")) : p.text)));
   };
   const all = (side: Side, label: string) => h("button", {
     type: "button", onclick: () => { for (const r of radios) r.checked = r.value === side; },
   }, label);
   const confirmed = await ask("Changed on both sides", "Import",
-    h("p", {}, "These were edited both here and on JanitorAI since the last exchange. Choose what to keep. Nothing is imported yet."),
+    h("p", {}, "These were edited both here and on JanitorAI since the last exchange. Choose what to keep: the differences are underlined. Nothing is imported yet."),
     conflicts.length > 1 && h("div", { className: "actions" }, all("local", "Keep all mine"), all("online", "Take all from JanitorAI")),
-    h("div", { className: "report" }, ...conflicts.map((c) => h("fieldset", {},
+    h("div", { className: "report" }, ...conflicts.map((c) => {
+      const [local, online] = diffWords(c.local, c.online);
+      return h("fieldset", {},
       h("legend", {}, `${c.name}: ${c.field}`), c.note !== undefined && h("p", {}, c.note),
-      h("div", { className: "versions" }, option(c.key, "local", "Mine", c.local), option(c.key, "online", "JanitorAI", c.online))))));
+      h("div", { className: "versions" }, option(c.key, "local", "Mine", local), option(c.key, "online", "JanitorAI", online)));
+    })));
   return confirmed ? Object.fromEntries(radios.filter((r) => r.checked).map((r) => [r.name, r.value as Side])) : undefined;
 }
 

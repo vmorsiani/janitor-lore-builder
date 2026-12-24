@@ -110,6 +110,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 10p
 .versions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .version { min-width: 0; }
 .version pre { margin: 6px 0 0; max-height: 240px; overflow: auto; }
+mark { color: inherit; background: light-dark(#fbdcd9, #5a2b28); text-decoration: underline 2px var(--error); text-underline-offset: 3px; border-radius: 2px; }
+.version + .version mark { background: light-dark(#d3efd8, #1f4a2c); text-decoration-color: light-dark(#1e7a35, #7fd694); }
 fieldset { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 6px; }
 .kept { margin-top: 12px; }
 .kept pre { margin: 0; max-height: 200px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 12px; }

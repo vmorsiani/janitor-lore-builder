@@ -20,6 +20,7 @@ const STATIC: Record<string, [file: string, type: string]> = {
   "/": [join(WEB, "index.html"), "text/html"],
   "/style.css": [join(WEB, "style.css"), "text/css"],
   "/app.js": [join(LIB, "web", "app.js"), "text/javascript"],
+  "/core/diff.js": [join(LIB, "core", "diff.js"), "text/javascript"], // imported by app.js
 };
 const { version } = JSON.parse(readFileSync(join(LIB, "..", "package.json"), "utf8")) as { version: string };
 const MAX_BODY = 20_000_000;
