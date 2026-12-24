@@ -2,7 +2,7 @@ import { mkdirSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Card, DEFAULTS, flat, LOGIC, LoreError, type Meta, sameValue, slug } from "./card.js";
 import { addMissingLists, freePath } from "./edit.js";
-import { listsOf, ordered, render, toJson } from "./export.js";
+import { areaCardOf, listsOf, ordered, render, toJson } from "./export.js";
 import { idProblems } from "./ids.js";
 import { showProblem } from "./lint.js";
 import { clean, type Known, knownAs, recordImport, restoreLists, type Snapshot, snapshots } from "./sync.js";
@@ -141,7 +141,7 @@ const LABELS: Record<string, string> = {
   key: "keys", keysecondary: "secondary keys", selectiveLogic: "secondary keys rule", content: "text",
 };
 const labelOf = (field: string) => LABELS[field] ?? field;
-const show = (field: string, v: unknown) => field === "selectiveLogic" ? LOGIC[v as number]!
+const show = (field: string, v: unknown) => field === "enabled" ? (v ? "on" : "off") : field === "selectiveLogic" ? LOGIC[v as number]!
   : v === undefined ? "(none)" : Array.isArray(v) && v.every((x) => typeof x === "string") ? v.join(", ")
   : typeof v === "string" ? v : JSON.stringify(v);
 
@@ -227,6 +227,32 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
   const takeOrder = mergeOrder(pairs, cards, bases, regular, result.messages);
 
   const toSave: Card[] = [], published = new Map<string, Entry>(), discarded: Conflict[] = [], imported = new Map<Entry, Known>();
+  const lastEnabled = (card: Card, e: Entry) => history.flatMap((s) => { const k = knownAs(s, card, e.id); return k ? [comparable(k.entry).enabled === true] : []; });
+
+  /** Whether the difference only comes from the area of a place, so that the place's own switch must not change. */
+  const isSettledByArea = (card: Card, e: Entry, online: boolean) => {
+    const area = areaCardOf(card, cards), areaOnline = area && data.find((x) => cardOf(x) === area);
+    if (!area) return false;
+    if (!online) return areaOnline?.enabled === false;
+    if (area.enabled || !card.enabled) return false;
+    if (lastEnabled(card, e).at(-1) === false && !(areaOnline && areaOnline.enabled !== false)) {
+      result.messages.push(`! ${card.rel}: it is on on JanitorAI, but its area "${area.name}" is off here, so it stays off`);
+    }
+    return true;
+  };
+
+  /**
+   * Switching a card back online gives the JSON from before it was switched here. So the likely base proves nothing,
+   * only what was last exported does: `keep` if the change was made here since. Otherwise a note, if there is a doubt.
+   */
+  const enabledBase = (card: Card, e: Entry, online: boolean): { keep?: boolean; note?: string } => {
+    const values = lastEnabled(card, e);
+    if (values.length && values.at(-1) === online) return { keep: true };
+    if (card.isDraft) return { note: "This draft is on on JanitorAI. Yours: it stays a draft, exported as disabled. JanitorAI's: it is published, and goes to the inbox to be sorted." };
+    if (!values.includes(online)) return {};
+    return { note: `You turned it ${online ? "off" : "on"} here. Either it was turned ${online ? "on" : "off"} again on JanitorAI, or your last export was not pasted there: then keep yours.` };
+  };
+
   for (const [i, e] of data.entries()) {
     const card = cardOf(e);
     if (!card) continue;
@@ -253,13 +279,11 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
     for (const field of Object.keys({ ...mine, ...theirs })) {
       if (sameValue(mine[field], theirs[field])) continue;
       const sides = { local: mine, online: theirs };
-      const turnedOn = card.isDraft && field === "enabled";
-      // Enabling a draft online gives back the JSON from before the draft. So the likely base proves nothing,
-      // only the fact that it was exported as disabled does.
-      const wasOff = turnedOn && history.some((s) => knownAs(s, card, e.id)?.entry.enabled === false);
-      const isBaseOf = (side: Side, k: Known) => turnedOn ? side === "online" && !wasOff
-        : sameValue(comparable(k.entry)[field], sides[side][field]);
-      const note = turnedOn ? "This draft is enabled on JanitorAI. Yours: it stays a draft, exported as disabled. JanitorAI's: it is published, and goes to the inbox to be sorted." : undefined;
+      if (field === "enabled" && isSettledByArea(card, e, theirs.enabled === true)) continue;
+      const state = field === "enabled" ? enabledBase(card, e, theirs.enabled === true) : undefined;
+      if (state?.keep) continue;
+      const isBaseOf = (side: Side, k: Known) => state ? side === "local" : sameValue(comparable(k.entry)[field], sides[side][field]);
+      const turnedOn = card.isDraft && field === "enabled", note = state?.note;
       if (!takeOnline(field, isBaseOf, mine[field], theirs[field], note)) continue;
       setField(meta, field, e, card);
       if (turnedOn) published.set(card.rel, e);

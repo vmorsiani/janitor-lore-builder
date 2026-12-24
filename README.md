@@ -41,7 +41,9 @@ To start from an existing lorebook, create a world, then use **Import JSON**: pa
 
 The tree goes from the world to its areas, then to their places. The + next to an item adds something under it, and the arrow of an area closes it. Drag a card to another area to move it. An area without places can be dragged elsewhere too. `Ctrl+S` saves the open card. The checks and the simulator use your unsaved text.
 
-**Drafts** are cards you are not ready to publish. They are exported with `enabled: false`, so nothing is missing from the JSON but they never trigger. Create one with the +, or drag a card there. To publish it, drag it to **Characters**, to the world or to an area, or change its **Folder**: it is enabled again, unless you had turned it off yourself. If a draft was enabled on JanitorAI, the next import asks whether to publish it. The inbox is only for sorting, its cards are exported like the others.
+**Drafts** are cards you are not ready to publish. They are exported with `enabled: false`, so nothing is missing from the JSON but they never trigger. Create one with the +, or drag a card there. To publish it, drag it to **Characters**, to the world or to an area, change its **Folder**, or turn it on, which sends it to the inbox. It is always enabled once it leaves the drafts. If a draft was enabled on JanitorAI, the next import asks whether to publish it. The inbox is only for sorting, its cards are exported like the others.
+
+The **Enabled** switch of a card turns it off without moving it, to try things out: it is greyed out, exported with `enabled: false`, and leaves the list of its area or world. An area that is off turns off its places too, but they keep their own switch: when the area comes back on, the places you had turned off yourself stay off. If a card was turned on or off on JanitorAI, the next import does the same here, or asks if you had also changed it.
 
 Files may change on disk while the editor is open: the page follows, and asks what to do if you were editing the same card. **Remove** asks what to do with the places of an area: remove them too, or move them to the inbox. Removed cards go to the **Trash can**, at the bottom left, where you can restore them or empty it for good. On disk, it is `.trash/` in the world's folder, and it is never exported.
 
@@ -82,7 +84,7 @@ Other JanitorAI fields (`probability`, `constant`, `enabled`, `activationScript`
 
 Nothing from JanitorAI is lost on the way. Scripts, inclusion groups and extensions are kept in the card and exported unchanged. Fields that this tool does not know go under `janitor:` in the card and are exported exactly as they came. The editor shows them under **Advanced**.
 
-- In an area's `_index.md`, `{{pois}}` is replaced with the list of its POIs, with their `summary` if they have one. An area with POIs always has it: the editor and `import` add it at the end of the text when it is missing.
+- In an area's `_index.md`, `{{pois}}` is replaced with the list of its enabled POIs, with their `summary` if they have one. An area with POIs always has it: the editor and `import` add it at the end of the text when it is missing.
 - In the world's `_index.md`, `{{areas}}` is replaced with the list of areas, with their `summary` if they have one.
 - A POI **without a text** is only a line in that list. **With a text and `keys`**, it is also an entry.
 

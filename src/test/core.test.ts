@@ -181,17 +181,17 @@ test("drafts are exported as disabled, and are not checked", () => {
   saveCard(u, rel, hash(u.read(rel)), { fields: { keys: [] }, body: "Unfinished." });
   const after = exported(), r = build(u);
   assert.deepEqual(after.slice(0, -1), before);
-  assert.deepEqual([after.at(-1)!.name, after.at(-1)!.enabled, r.count, r.drafts], ["Tide clock", false, 7, 1]);
+  assert.deepEqual([after.at(-1)!.name, after.at(-1)!.enabled, r.count, r.disabled], ["Tide clock", false, 7, 1]);
   assert.deepEqual(lint(u.loadAll(), u.config()), []);
   saveCard(u, rel, hash(u.read(rel)), { fields: { keys: ["tide clock"] } });
   assert.equal(simulate("the tide clock", u.loadAll()).total, 0);
 });
 
-test("a card that becomes a draft only changes `enabled`, and gets its own back once published", () => {
+test("a card that becomes a draft only changes `enabled`, and is always enabled once published", () => {
   importJson(u, uploaded());
   for (const enabled of [true, false]) {
     saveCard(u, ODILE, hash(u.read(ODILE)), { fields: { enabled } });
-    const file = u.read(ODILE), before = exported(), draft = move(ODILE, "_drafts");
+    const file = u.read(ODILE).replace("enabled: false\n", ""), before = exported(), draft = move(ODILE, "_drafts");
     const first = importJson(u, before); // the draft was not exported yet: nothing to ask
     assert.deepEqual([first.errors, first.conflicts, first.updated, first.created], [[], [], 0, 0]);
     const off = exported();
@@ -201,9 +201,7 @@ test("a card that becomes a draft only changes `enabled`, and gets its own back 
     assert.equal(cardNamed("Odile Marsh").rel, draft);
     assert.equal(move(draft, "characters"), ODILE);
     assert.equal(u.read(ODILE), file);
-    assert.deepEqual(exported(), before);
-    assert.deepEqual(importJson(u, off).conflicts, []); // published here, not there yet
-    assert.deepEqual(exported(), before);
+    assert.ok(exported().every((e) => e.enabled));
   }
 });
 
@@ -212,7 +210,7 @@ test("a draft enabled on JanitorAI: asks whether to publish it", () => {
   const draft = move(ODILE, "_drafts"), data = exported(); // exported, but not imported again before the change
   online(data, "Odile Marsh", (e) => { e.enabled = true; });
   const { conflicts } = importJson(u, data);
-  assert.deepEqual(conflicts.map((c) => [c.path, c.field, c.local, c.online]), [[draft, "enabled", "false", "true"]]);
+  assert.deepEqual(conflicts.map((c) => [c.path, c.field, c.local, c.online]), [[draft, "enabled", "off", "on"]]);
   for (const f of ["world", "world.yaml", "dist"]) cpSync(join(dir, f), join(dir, "copy", f), { recursive: true });
 
   importJson(u, data, { keep: "local" });
@@ -225,6 +223,81 @@ test("a draft enabled on JanitorAI: asks whether to publish it", () => {
   assert.equal(cardNamed("Odile Marsh").rel, "_inbox/odile-marsh.md");
   assert.ok(!existsSync(u.file(draft)));
   assert.deepEqual(exported(), data);
+});
+
+const HARBOR = "areas/harbor/_index.md", BELL = "areas/harbor/poi/drowned-bell.md", LOFT = "areas/harbor/poi/net-loft.md";
+const turn = (rel: string, enabled: boolean) => saveCard(u, rel, hash(u.read(rel)), { fields: { enabled } });
+const enabledIn = (data: Record<string, any>[], name: string) => data.find((e) => e.name === name)!.enabled;
+
+test("a disabled card leaves the lists, and an area turns off its places but not their own switch", () => {
+  saveCard(u, LOFT, hash(u.read(LOFT)), { fields: { keys: ["loft"] }, body: "An attic." });
+  turn(LOFT, false);
+  assert.doesNotMatch(exported().find((e) => e.name === "Harbor")!.content, /Net loft/);
+  const files = [BELL, LOFT].map((p) => u.read(p));
+  turn(HARBOR, false);
+  const off = exported();
+  assert.deepEqual(["Harbor", "The Drowned Bell", "Net loft", "Odile Marsh"].map((n) => enabledIn(off, n)), [false, false, false, true]);
+  assert.doesNotMatch(off.find((e) => e.name === "Saltmere")!.content, /Harbor/);
+  assert.equal(simulate("the drowned bell", u.loadAll()).total, 0);
+  const draft = createCard(u, { name: "Tide clock", kind: "card", dir: "_drafts" });
+  saveCard(u, draft, hash(u.read(draft)), { fields: {}, body: "Ticks." });
+  move(draft, "areas/harbor/poi");
+  assert.equal(enabledIn(exported(), "Tide clock"), false);
+  turn(HARBOR, true);
+  assert.deepEqual([BELL, LOFT].map((p) => u.read(p)), files);
+  const on = exported();
+  assert.deepEqual(["Harbor", "The Drowned Bell", "Net loft", "Tide clock"].map((n) => enabledIn(on, n)), [true, true, false, true]);
+});
+
+test("places of a removed area that was off do not come back on in the inbox", () => {
+  turn(HARBOR, false);
+  removeCard(u, HARBOR, hash(u.read(HARBOR)), "inbox");
+  assert.equal(enabledIn(exported(), "The Drowned Bell"), false);
+});
+
+test("import: a place that is off because of its area keeps its own switch", () => {
+  importJson(u, uploaded());
+  const on = exported();
+  turn(HARBOR, false);
+  const off = exported(), bell = u.read(BELL);
+  let r = importJson(u, off);
+  assert.deepEqual([r.conflicts, r.updated, r.messages, u.read(BELL)], [[], 0, [], bell]);
+
+  online(off, "The Drowned Bell", (e) => { e.enabled = true; }); // its area is still off there: only told
+  r = importJson(u, off);
+  assert.deepEqual([r.conflicts, u.read(BELL)], [[], bell]);
+  assert.match(r.messages.join(), /its area "Harbor" is off here/);
+  online(off, "The Drowned Bell", (e) => { e.enabled = false; });
+  importJson(u, off);
+
+  online(off, "Harbor", (e) => { e.enabled = true; }); // turned on there: its places follow
+  r = importJson(u, off);
+  assert.deepEqual([r.conflicts, u.read(BELL)], [[], bell]);
+  assert.deepEqual(exported().map((e) => e.enabled), on.map((e) => e.enabled));
+
+  const again = exported();
+  importJson(u, again);
+  for (const n of ["Harbor", "The Drowned Bell"]) online(again, n, (e) => { e.enabled = false; });
+  r = importJson(u, again); // turned off there
+  assert.deepEqual([r.conflicts, u.read(BELL), cardNamed("Harbor").enabled], [[], bell, false]);
+});
+
+test("import: the switch follows JanitorAI, and asks only when it was also changed here", () => {
+  importJson(u, uploaded());
+  const on = exported(), off = structuredClone(on);
+  online(off, "Odile Marsh", (e) => { e.enabled = false; });
+  assert.equal(importJson(u, off).conflicts.length, 0);
+  assert.equal(cardNamed("Odile Marsh").enabled, false);
+  assert.equal(importJson(u, on).conflicts.length, 0);
+  assert.equal(cardNamed("Odile Marsh").enabled, true);
+
+  turn(ODILE, false);
+  assert.equal(importJson(u, on).conflicts.length, 0); // never exported since: only changed here
+  assert.equal(cardNamed("Odile Marsh").enabled, false);
+  exported();
+  assert.deepEqual(importJson(u, on).conflicts.map((c) => [c.field, c.local, c.online]), [["enabled", "off", "on"]]);
+  importJson(u, on, { keep: "online" });
+  assert.equal(cardNamed("Odile Marsh").enabled, true);
 });
 
 test("a card uploaded before it had an id, then turned into a draft, gets its id", () => {

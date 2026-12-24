@@ -84,15 +84,17 @@ export const AREA_CARD = /^areas\/([^/]+)\/_index\.md$/;
 const isEmptyFolder = (dir: string, except?: string) => !readdirSync(dir, { recursive: true, withFileTypes: true })
   .some((f) => !f.isDirectory() && join(f.parentPath, f.name) !== except);
 
-/** A draft is exported with the tags of the folder it left. Once published, it takes those of its new folder. */
-function keepTags(universe: Universe, before: Card, target: string) {
+/**
+ * Adapts a card that becomes a draft or stops being one. It is always enabled once it leaves the drafts.
+ * A draft is exported with the tags of the folder it left. Then it takes those of its new folder.
+ */
+function crossDrafts(universe: Universe, before: Card, target: string) {
   const after = new Card(target, before.meta, before.body);
   if (before.isDraft === after.isDraft) return;
-  const { tags, ...others } = before.meta;
-  if (after.isDraft && tags === undefined && before.tags.length) universe.save(new Card(target, { ...others, tags: before.tags }, before.body));
-  if (before.isDraft && after.folderTags.length && [["character"], ["location"]].some((t) => sameValue(t, tags))) {
-    universe.save(new Card(target, others, before.body));
-  }
+  const { enabled, tags, ...meta } = before.meta;
+  const implied = before.isDraft && after.folderTags.length && [["character"], ["location"]].some((t) => sameValue(t, tags));
+  const kept = tags ?? (after.isDraft && before.tags.length ? before.tags : undefined);
+  universe.save(new Card(target, { ...meta, ...(kept !== undefined && !implied && { tags: kept }) }, before.body));
 }
 
 /**
@@ -115,7 +117,7 @@ export function moveCard(universe: Universe, rel: string, expected: string, dir:
   mkdirSync(dirname(to), { recursive: true });
   renameSync(from, to);
   if (area) rmSync(dirname(from), { recursive: true });
-  keepTags(universe, parseCard(rel, universe.read(target)), target);
+  crossDrafts(universe, parseCard(rel, universe.read(target)), target);
   addMissingLists(universe);
   return target;
 }
@@ -145,12 +147,15 @@ export function removeCard(universe: Universe, rel: string, expected: string, pl
   if (places.length && placesTo !== "trash" && placesTo !== "inbox") {
     throw new LoreError("this area has places: choose what to do with them");
   }
+  const { cards } = universe.load(), areaIsOff = cards.find((c) => c.rel === rel)?.enabled === false;
   for (const p of places) {
     if (placesTo === "trash") { trashCard(universe, p, hash(universe.read(p)), stamp); continue; }
     const target = freePath(universe, `_inbox/${p.split("/").at(-1)!.replace(/\.md$/, "")}`);
     mkdirSync(dirname(universe.file(target)), { recursive: true });
     renameSync(universe.file(p), universe.file(target));
     moved[p] = target;
+    const place = cards.find((c) => c.rel === p);
+    if (place && areaIsOff) universe.save(new Card(target, { ...place.meta, enabled: false }, place.body)); // must not come back on by surprise
   }
   trashCard(universe, rel, expected, stamp); // last: its folder goes away once it is empty
   return { moved };

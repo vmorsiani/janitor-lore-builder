@@ -15,6 +15,13 @@ export function poisOf(index: Card, cards: Card[]): Card[] {
 /** Enabled areas, in list order. */
 export const areasOf = (cards: Card[]) => cards.filter((c) => c.isArea && c.enabled).sort(byRank);
 
+/** The card of the area a place is in. */
+export const areaCardOf = (card: Card, cards: Card[]) =>
+  card.isPoi ? cards.find((c) => c.isArea && c.dir === card.dir.replace(/\/poi$/, "")) : undefined;
+
+/** Whether the entry can trigger. An area that is off turns off its places too, without changing their own switch. */
+export const isOn = (card: Card, cards: Card[]) => card.enabled && (areaCardOf(card, cards)?.enabled ?? true);
+
 /** Whether part of the text is generated, so that an exported text must not replace it. */
 export const isGenerated = (card: Card) => card.body.includes(POIS) || (card.isWorld && card.body.includes(AREAS));
 
@@ -44,7 +51,7 @@ export function toJson(card: Card, position: number, cards: Card[]): Meta {
   const entry: Meta = {
     ...card.janitor,
     ...Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, k in card.meta ? card.meta[k] : v])),
-    ...(card.isDraft && { enabled: false }),
+    ...(!isOn(card, cards) && { enabled: false }),
     content: render(card, cards), name: card.name, tags: card.tags,
     key: card.keys, keysRaw: card.keysRaw,
     keysecondary: card.secondary, keysecondaryRaw: card.secondaryRaw,
@@ -60,8 +67,8 @@ export interface BuildResult {
   /** The exported JSON, missing if the build failed. */
   json?: string;
   count: number;
-  /** How many of the entries are drafts, exported as disabled. */
-  drafts: number;
+  /** How many of the entries are off: drafts, disabled cards and places of a disabled area. */
+  disabled: number;
   tokens: number;
   errors: Problem[];
   /** Changed or missing ids: they block the build unless acceptIds is set. */
@@ -77,7 +84,7 @@ export function build(universe: Universe, acceptIds = false): BuildResult {
   const idErrors = acceptIds ? [] : [...changed, ...gone];
   const entries = ordered(cards).map((c, i) => toJson(c, i + 1, cards));
   const result: BuildResult = {
-    count: entries.length, drafts: cards.filter((c) => c.isDraft && c.isEntry).length, errors, idErrors,
+    count: entries.length, disabled: cards.filter((c) => c.isEntry && !isOn(c, cards)).length, errors, idErrors,
     tokens: entries.reduce((sum, e) => sum + tokens(e.content as string), 0),
     withoutId: cards.filter((c) => c.isEntry && !c.id).map((c) => c.rel),
   };

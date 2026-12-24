@@ -67,6 +67,7 @@ export class Card {
   get summary() { return this.meta.summary ? String(this.meta.summary) : ""; }
   get order() { return numberOr(this.meta.order, Infinity); }
   get rank() { return numberOr(this.meta.rank, 9999); }
+  /** The card's own switch. Its area can also turn it off, see isOn in export.ts. */
   get enabled() { return !this.isDraft && Boolean(this.meta.enabled ?? true); }
   get constant() { return Boolean(this.meta.constant); }
 
@@ -76,7 +77,7 @@ export class Card {
   /** An area: a folder of areas/, described by its _index.md. */
   get isArea() { return /^areas\/[^/]+\/_index\.md$/.test(this.rel); }
   get isPoi() { return this.parts.at(-2) === "poi"; }
-  /** In _drafts/: exported as disabled, whatever its own `enabled`, until it is moved to another folder. */
+  /** In _drafts/: exported as disabled, until it is moved to another folder. */
   get isDraft() { return this.parts[0] === "_drafts"; }
   /** Whether it is exported. Without a text, a POI is only a line in its area's list. */
   get isEntry() { return this.body !== ""; }

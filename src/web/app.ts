@@ -210,11 +210,51 @@ async function move(path: string, dir: string) {
   reveal(moved.path);
   await refresh();
   const name = nameOf(cardAt(moved.path) ?? card);
-  toast(dir === DRAFTS ? `${name} is now a draft: it is exported as disabled` : dir === AREAS ? `${name} is now an area` : `${name} moved to ${folderLabel(dir)}`);
+  toast(dir === DRAFTS ? `${name} is now a draft: it is exported as disabled` : dir === AREAS ? `${name} is now an area` : `${name} moved to ${folderLabel(dir)}${
+    areaOff(cardAt(moved.path) ?? card) ? ". This area is off, so the card is off too until you turn the area on" : ""}`);
+}
+
+/** The card's own switch. A draft is always off. */
+const isEnabled = (card: CardView) => !isDraft(card.path) && card.meta.enabled !== false;
+/** Whether a place is off because of its area, whatever its own switch. */
+const areaOff = (card: CardView) => {
+  const area = isPoi(card.path) ? cardAt(`${areaOf(card.path)}/_index.md`) : undefined;
+  return area !== undefined && !isEnabled(area);
+};
+/** For the tree, where drafts have their own mark. */
+const isOff = (card: CardView) => !isDraft(card.path) && (!isEnabled(card) || areaOff(card));
+const placesOf = (card: CardView) => isArea(card.path)
+  ? state.cards.filter((c) => c.path !== card.path && c.path.startsWith(`${folderOf(card.path)}/`)) : [];
+
+/** Turns a card on or off at once. Unsaved changes stay unsaved. A draft that is turned on goes to the inbox. */
+async function toggle(card: CardView) {
+  if (isDraft(card.path)) {
+    await move(card.path, "_inbox");
+    return toast(`${nameOf(card)} is enabled. Moved to inbox`);
+  }
+  const { path, hash } = card, enabled = !isEnabled(card), draft = drafts.get(path);
+  await api("save", { path, hash, edit: { fields: { enabled } } });
+  await refresh(false);
+  const now = cardAt(path);
+  if (draft && now && draft.hash === hash) draft.hash = now.hash;
+  if (openPath === path) renderEditor();
+  renderTree();
+  const places = placesOf(card).length;
+  toast(places ? `${nameOf(card)} is ${enabled ? "on. Its places follow their own switch again" : `off, with its ${countOf(places, "place")}`}`
+    : `${nameOf(card)} is ${enabled ? "on" : "off"}`);
+}
+
+function enabledSwitch(card: CardView): HTMLElement {
+  const input = h("input", { type: "checkbox", checked: isEnabled(card) });
+  input.setAttribute("role", "switch");
+  input.onchange = () => void attempt(async () => {
+    try { await toggle(current(card)); } finally { const now = cardAt(card.path); if (now) input.checked = isEnabled(now); }
+  });
+  return h("label", { className: `switch${areaOff(card) ? " overruled" : ""}`, title: isDraft(card.path) ? "Turn on: the draft goes to the inbox" : "Turn the entry on or off" }, "Enabled", input);
 }
 
 async function remove(card: CardView) {
-  const inside = isArea(card.path) ? state.cards.filter((c) => c.path !== card.path && c.path.startsWith(`${folderOf(card.path)}/`)) : [];
+  const inside = placesOf(card);
   const kept = "You can restore it from the trash can, at the bottom left.";
   const note = [card, ...inside].some((c) => c.meta.id)
     ? `${kept} JanitorAI knows these entries: you will be asked to confirm when copying the JSON.` : kept;
@@ -324,7 +364,7 @@ function cardButton(card: CardView): HTMLElement {
   const level = own.some((p) => p.level === "error") ? "error" : own.length ? "warning" : undefined;
   // Not a <button>: Firefox does not let users drag buttons.
   const button = h("div", {
-    className: `card${value(card, "enabled") === false ? " off" : ""}`,
+    className: `card${isOff(card) ? " off" : ""}`,
     title: card.path, draggable: isMovable(card.path), tabIndex: 0,
     onclick: () => select(card.path),
     onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(card.path); } },
@@ -334,6 +374,7 @@ function cardButton(card: CardView): HTMLElement {
     h("span", { className: "label" }, card.path === WORLD ? worldLabel() : nameOf(card)),
     drafts.has(card.path) && h("span", { className: "mark" }, "unsaved"),
     isDraft(card.path) && h("span", { className: "mark", title: "Exported as disabled" }, "draft"),
+    isOff(card) && h("span", { className: "mark", title: areaOff(card) ? `Off because ${areaName(areaOf(card.path)!)} is off` : "Disabled" }, areaOff(card) ? "area off" : "off"),
     isPoi(card.path) && !bodyOf(card).trim() && h("span", { className: "mark", title: "Only a line in the area's list" }, "list only"),
     level && h("span", { className: `mark ${level}`, title: own.map((p) => p.message).join("\n") }, level === "error" ? "error" : String(own.length)));
   button.setAttribute("role", "button");
@@ -414,7 +455,7 @@ function renderTree() {
         `Drag each card to Characters, to ${worldLabel()} to make it an area, or to an area to make it one of its places. Or open it and change its Folder.`),
       dir === DRAFTS && cards.length > 0 && h("p", { className: "hint" }, `Exported as disabled: they never trigger. To publish one, drag it to Characters, to ${worldLabel()} or to an area.`),
       h("div", { className: "children" }, ...cards.map(cardButton),
-        !cards.length && h("div", { className: "empty" }, dir === DRAFTS ? "Drag a card here to turn it off" : "No card yet"))), dir)];
+        !cards.length && h("div", { className: "empty" }, dir === DRAFTS ? "Drag a card here to work on it" : "No card yet"))), dir)];
   };
 
   const area = (folder: string) => {
@@ -560,9 +601,11 @@ function renderEditor() {
   rendered = h("pre");
   $("editor").replaceChildren(h("div", { className: "form" },
     banner,
-    h("div", { className: "card-tools" },
+    h("div", { className: "card-tools" }, enabledSwitch(card),
       h("button", { className: "remove", title: "Remove", ariaLabel: "Remove", onclick: () => void attempt(() => remove(card)) }, trashIcon())),
-    isDraft(card.path) && h("p", { className: "hint" }, "Draft: exported as disabled, so it never triggers. Change its folder to publish it."),
+    isDraft(card.path) && h("p", { className: "hint" }, "Draft: exported as disabled, so it never triggers. Turn it on or change its folder to publish it."),
+    areaOff(card) && h("p", { className: "hint" }, `Off because its area, ${areaName(areaOf(card.path)!)}, is off. ${isEnabled(card)
+      ? "It comes back on with the area." : "It is also disabled itself, so it stays off when the area comes back on."}`),
     h("div", { className: "title" }, field("Name", textInput(card, "name", card.name))),
     h("div", { className: "row" },
       !world && field("Folder", folder, "wide"),
@@ -580,7 +623,7 @@ function renderEditor() {
     h("details", { open: detailsOpen, ontoggle: (e) => { detailsOpen = (e.target as HTMLDetailsElement).open; } },
       h("summary", {}, "Advanced"),
       h("div", { className: "row" },
-        checkbox(card, "enabled", "Enabled", true), checkbox(card, "constant", "Always active", false),
+        checkbox(card, "constant", "Always active", false),
         checkbox(card, "matchWholeWords", "Match whole words", true), checkbox(card, "case_sensitive", "Case sensitive", false)),
       h("div", { className: "row" },
         field("Probability (%)", numberInput(card, "probability", "100")),
@@ -717,7 +760,7 @@ async function copyJson(acceptIds = false): Promise<void> {
     }
     const waiting = result.withoutId.length
       ? ` ${result.withoutId.length} without an id: once this is saved on JanitorAI, copy its JSON from there and import it here.` : "";
-    toast(`${result.count} entries copied${result.drafts ? `, with ${countOf(result.drafts, "draft")} disabled` : ""} (~${result.tokens} tokens).${waiting}`);
+    toast(`${result.count} entries copied${result.disabled ? `, ${result.disabled} of them disabled` : ""} (~${result.tokens} tokens).${waiting}`);
   }
 }
 

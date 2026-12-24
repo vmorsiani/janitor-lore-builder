@@ -1,5 +1,5 @@
 import { type Card, tokens } from "./card.js";
-import { ordered, render } from "./export.js";
+import { isOn, ordered, render } from "./export.js";
 
 export interface SimHit {
   path: string;
@@ -24,7 +24,7 @@ function matches(key: string, text: string, card: Card): boolean {
 export function simulate(text: string, cards: Card[]): { hits: SimHit[]; total: number } {
   const hits: SimHit[] = [];
   for (const c of ordered(cards)) {
-    if (!c.enabled) continue;
+    if (!isOn(c, cards)) continue;
     const keys = c.keys.filter((k) => matches(k, text, c));
     if (!keys.length && !c.constant) continue;
     const secondary = c.secondary.filter((k) => matches(k, text, c));
