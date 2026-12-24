@@ -8,5 +8,5 @@ keys: [cliff, lighthouse]
 Area: Cliff-top (Saltmere)
 Setting: A windswept plateau reached by 212 uneven steps. Few people live here, and everyone can see who is climbing.
 
-Places:
+Points of Interest:
 {{pois}}

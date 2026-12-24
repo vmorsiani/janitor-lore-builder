@@ -95,7 +95,7 @@ export function createCard(universe: Universe, { name, kind, dir }: NewCard): st
     : `${dir}/${slug(name)}.md`;
   checkPath(rel);
   if (existsSync(universe.file(rel))) throw new LoreError(`${rel} already exists`);
-  const body = { world: `World: ${name}\n\n${AREAS}`, area: `Area: ${name}\n\n${POIS}`, card: "" }[kind];
+  const body = { world: `World: ${name}\n\nAreas:\n${AREAS}`, area: `Area: ${name}\n\nPoints of Interest:\n${POIS}`, card: "" }[kind];
   const isPoi = rel.split("/").at(-2) === "poi";
   universe.save(new Card(rel, isPoi ? { name } : { name, keys: [name] }, body));
   return rel;

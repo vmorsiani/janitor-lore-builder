@@ -69,6 +69,7 @@ test("a universe without a world card has the same export as before", () => {
 test("areas: create, list by name without a summary, delete", () => {
   const rel = createCard(u, { name: "Salt Flats", kind: "area" });
   assert.equal(rel, "areas/salt-flats/_index.md");
+  assert.match(u.read(rel), /\nPoints of Interest:\n\{\{pois\}\}\n$/);
   assert.match(exported().find((e) => e.name === "Saltmere")!.content, /\n- Salt Flats$/);
   assert.throws(() => createCard(u, { name: "Again", kind: "world" }), /already exists/);
   assert.throws(() => moveCard(u, rel, hash(u.read(rel)), "characters"), /cannot be moved/);
