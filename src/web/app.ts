@@ -1,7 +1,7 @@
 import type { CardView, Home, Preview, State } from "../api.js";
 import type { Meta } from "../core/card.js";
 import { diffWords, type Piece } from "../core/diff.js";
-import type { NewCard } from "../core/edit.js";
+import type { NewCard, PlacesTo } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import { folderName } from "../core/names.js";
@@ -40,6 +40,15 @@ function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+function trashIcon(): SVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", "M2 4h12M6 4V2h4v2M3.5 4l.7 10h7.6l.7-10M6.5 7v4.5M9.5 7v4.5");
+  svg.append(path);
+  return svg as SVGElement;
+}
+
 class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
@@ -71,22 +80,31 @@ let dismiss = () => {};
 /** With one of these as its only button, a dialog has nothing to cancel. */
 const JUST_CLOSE = ["Close", "Done", "OK"];
 
-/** Resolves as soon as the user answers, without waiting for the dialog's close event, which can come late. */
-function ask(title: string, confirm: string, ...content: Child[]): Promise<boolean> {
+interface Choice<T> { label: string; value: T; className?: string }
+
+/**
+ * Shows the choices as buttons, the first one being also the answer to Enter. Undefined if the user cancels.
+ * Resolves at once, without waiting for the dialog's close event, which can come late.
+ */
+function choose<T>(title: string, choices: Choice<T>[], ...content: Child[]): Promise<T | undefined> {
   dismiss();
-  const dialog = $<HTMLDialogElement>("dialog");
+  const dialog = $<HTMLDialogElement>("dialog"), [first, ...others] = choices as [Choice<T>, ...Choice<T>[]];
   return new Promise((done) => {
-    const finish = (answer: boolean) => { dismiss = () => {}; dialog.close(); done(answer); };
-    dismiss = () => finish(false);
-    dialog.oncancel = (e) => { e.preventDefault(); finish(false); };
-    dialog.replaceChildren(h("form", { onsubmit: (e: Event) => { e.preventDefault(); finish(true); } },
+    const finish = (answer?: T) => { dismiss = () => {}; dialog.close(); done(answer); };
+    dismiss = () => finish();
+    dialog.oncancel = (e) => { e.preventDefault(); finish(); };
+    dialog.replaceChildren(h("form", { onsubmit: (e: Event) => { e.preventDefault(); finish(first.value); } },
       h("h2", {}, title), ...content,
       h("div", { className: "actions" },
-        h("button", { className: "primary push" }, confirm),
-        !JUST_CLOSE.includes(confirm) && h("button", { type: "button", onclick: () => finish(false) }, "Cancel"))));
+        h("button", { className: `${first.className ?? "primary"} push` }, first.label),
+        ...others.map((c) => h("button", { type: "button", className: c.className ?? "", onclick: () => finish(c.value) }, c.label)),
+        !JUST_CLOSE.includes(first.label) && h("button", { type: "button", onclick: () => finish() }, "Cancel"))));
     dialog.showModal();
   });
 }
+
+const ask = async (title: string, confirm: string, ...content: Child[]) =>
+  await choose(title, [{ label: confirm, value: true }], ...content) === true;
 
 /** Splits on commas, except inside a /regular expression/. */
 const splitKeys = (text: string) =>
@@ -171,6 +189,8 @@ async function save(path = openPath) {
     const card = cardAt(path);
     if (card) draft.hash = card.hash;
     renderActions();
+  } else if (path === openPath && draft.body !== undefined && cardAt(path)?.body !== draft.body.trim()) {
+    renderEditor(); // {{pois}} was added to the text
   }
 }
 
@@ -187,12 +207,25 @@ async function move(path: string, dir: string) {
   toast(dir === AREAS ? `${name} is now an area` : `${name} moved to ${folderLabel(dir)}`);
 }
 
-async function trash(card: CardView) {
-  const known = card.meta.id ? "Its id will be reported as gone until you accept the change when copying the JSON. " : "";
-  if (!await ask(`Delete ${nameOf(card)}?`, "Delete", h("p", {}, `${known}The file is moved to the world's .trash folder.`))) return;
-  await api("trash", { path: card.path, hash: current(card).hash });
-  drafts.delete(card.path);
-  if (openPath === card.path) openPath = undefined;
+async function remove(card: CardView) {
+  const inside = isArea(card.path) ? state.cards.filter((c) => c.path !== card.path && c.path.startsWith(`${folderOf(card.path)}/`)) : [];
+  const kept = "Removed files go to the .trash folder of the world.";
+  const note = [card, ...inside].some((c) => c.meta.id)
+    ? `${kept} JanitorAI knows these entries: you will be asked to confirm when copying the JSON.` : kept;
+  let placesTo: PlacesTo | undefined;
+  if (inside.length) {
+    placesTo = await choose<PlacesTo>(`Remove ${nameOf(card)}: what about its places?`, [
+      { label: "Move them to the inbox", value: "inbox" }, { label: "Remove them too", value: "trash", className: "remove" },
+    ], h("p", {}, `This area has ${countOf(inside.length, "place")}:`), messageList(inside.map(nameOf)), h("p", {}, note));
+    if (!placesTo) return;
+  } else if (!await choose(`Remove ${nameOf(card)}?`, [{ label: "Remove", value: true, className: "remove" }], h("p", {}, note))) return;
+  const { moved } = await api<{ moved: Record<string, string> }>("remove", { path: card.path, hash: current(card).hash, placesTo });
+  for (const { path } of [card, ...inside]) {
+    const draft = drafts.get(path), to = moved[path];
+    drafts.delete(path);
+    if (draft && to) drafts.set(to, draft);
+    if (openPath === path) openPath = to;
+  }
   await refresh();
 }
 
@@ -514,13 +547,14 @@ function renderEditor() {
   rendered = h("pre");
   $("editor").replaceChildren(h("div", { className: "form" },
     banner,
-    h("div", { className: "title" }, field("Name", textInput(card, "name", card.name))),
+    h("div", { className: "title" }, field("Name", textInput(card, "name", card.name)),
+      h("button", { className: "remove", onclick: () => void attempt(() => remove(card)) }, trashIcon(), "Remove")),
     h("div", { className: "row" },
       !world && field("Folder", folder, "wide"),
       field("Position in the lorebook", numberInput(card, "order", "last"))),
     (poi || area) && h("div", { className: "row" },
       field(poi ? "Short description in the area's list" : "Short description in the world's list",
-        textInput(card, "summary", poi ? "Without it, the place is not listed" : "Without it, only the name is listed"), "wide"),
+        textInput(card, "summary", "Without it, only the name is listed"), "wide"),
       field("Rank in the list", numberInput(card, "rank", "last"))),
     tagInput(card, "keys", "Keys that trigger the entry"),
     tagInput(card, "secondary", "Secondary keys"),
@@ -563,8 +597,7 @@ function renderActions() {
   if (!card) return;
   actions.replaceChildren(
     h("button", { className: "primary", disabled: !draft || Boolean(conflict), title: "Ctrl+S", onclick: () => void attempt(() => save()) }, "Save"),
-    h("button", { disabled: !draft, onclick: discard }, "Revert"),
-    h("button", { className: "danger push", onclick: () => void attempt(() => trash(card)) }, "Delete…"));
+    h("button", { disabled: !draft, onclick: discard }, "Revert"));
 }
 
 function renderCount() {

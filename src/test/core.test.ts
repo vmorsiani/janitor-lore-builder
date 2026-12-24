@@ -6,7 +6,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS, parseCard, formatCard } from "../core/card.js";
 import { diffWords } from "../core/diff.js";
-import { ConflictError, createCard, moveCard, saveCard, trashCard } from "../core/edit.js";
+import { addMissingLists, ConflictError, createCard, moveCard, removeCard, saveCard, trashCard } from "../core/edit.js";
 import { build } from "../core/export.js";
 import { importJson } from "../core/import.js";
 import { lint } from "../core/lint.js";
@@ -90,6 +90,8 @@ test("an imported card can become an area, a place or a character, and come back
   assert.equal(area, "areas/salt-flats/_index.md");
   assert.equal(u.read(area), text);
   const poi = move("_inbox/tide-clock.md", "areas/salt-flats/poi");
+  assert.equal(u.read(area), text + "\nPoints of Interest:\n{{pois}}\n");
+  assert.match(exported().find((e) => e.name === "Salt Flats")!.content, /^White\.\n\nPoints of Interest:\n- Tide Clock$/);
   assert.throws(() => move(area, "characters"), /has places/);
   assert.equal(move(poi, "characters"), "characters/tide-clock.md");
   assert.equal(move(area, "areas"), area);
@@ -97,6 +99,29 @@ test("an imported card can become an area, a place or a character, and come back
   assert.ok(!existsSync(u.file("areas/salt-flats")));
   createCard(u, { name: "Salt Flats", kind: "area" });
   assert.throws(() => move("_inbox/salt-flats.md", "areas"), /already exists/);
+});
+
+test("an area with places always has their list, and nothing else changes", () => {
+  const rel = "areas/harbor/_index.md", before = u.read(rel);
+  addMissingLists(u);
+  assert.equal(u.read(rel), before);
+  saveCard(u, rel, hash(before), { fields: {}, body: "Quays." });
+  assert.match(u.read(rel), /\nQuays\.\n\nPoints of Interest:\n\{\{pois\}\}\n$/);
+  saveCard(u, rel, hash(u.read(rel)), { fields: {}, body: "" }); // only a line in the world's list
+  assert.doesNotMatch(u.read(rel), /pois/);
+});
+
+test("removing an area removes its places or moves them to the inbox", () => {
+  const remove = (rel: string, placesTo?: "trash" | "inbox") => removeCard(u, rel, hash(u.read(rel)), placesTo);
+  createCard(u, { name: "Net loft", kind: "card", dir: "_inbox" });
+  assert.throws(() => remove("areas/harbor/_index.md"), /choose/);
+  assert.deepEqual(remove("areas/harbor/_index.md", "inbox").moved, {
+    "areas/harbor/poi/drowned-bell.md": "_inbox/drowned-bell.md", "areas/harbor/poi/net-loft.md": "_inbox/net-loft-2.md",
+  });
+  remove("areas/cliff-top/_index.md", "trash");
+  assert.deepEqual(u.paths().filter((p) => p.startsWith("areas/")), []);
+  assert.ok(!existsSync(u.file("areas/harbor")) && !existsSync(u.file("areas/cliff-top")));
+  assert.deepEqual(remove(ODILE).moved, {});
 });
 
 test("everything from JanitorAI survives an import, an edit and an export", () => {

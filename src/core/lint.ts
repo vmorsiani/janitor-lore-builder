@@ -18,7 +18,6 @@ export function lint(cards: Card[], config: Config): Problem[] {
     const warn = (message: string) => problems.push({ level: "warning", path: c.rel, message });
 
     for (const k of Object.keys(c.meta)) if (!KNOWN.has(k)) warn(`unknown field "${k}"`);
-    if (c.isPoi && !c.summary) warn("no summary, so it is missing from its area's list");
     if (!c.isEntry) {
       if (!c.isPoi && !(c.isArea && c.summary)) warn("empty card, skipped by build");
       continue;

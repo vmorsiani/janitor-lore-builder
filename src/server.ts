@@ -5,7 +5,7 @@ import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CardView, type Home, type Preview, type PreviewRequest, type State, WORLD_HEADER } from "./api.js";
 import { type Card, LoreError, parseCard, tokens } from "./core/card.js";
-import { applyEdit, ConflictError, createCard, folders, moveCard, saveCard, trashCard } from "./core/edit.js";
+import { addMissingLists, applyEdit, ConflictError, createCard, folders, moveCard, removeCard, saveCard } from "./core/edit.js";
 import { build, ordered, render } from "./core/export.js";
 import { idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
@@ -125,7 +125,7 @@ export function createLoreServer(recent = new RecentWorlds()) {
     "/api/preview": preview,
     "/api/save": (u, b) => { saveCard(u, b.path, b.hash, b.edit); return {}; },
     "/api/move": (u, b) => ({ path: moveCard(u, b.path, b.hash, b.dir) }),
-    "/api/trash": (u, b) => ({ trashedTo: trashCard(u, b.path, b.hash) }),
+    "/api/remove": (u, b) => removeCard(u, b.path, b.hash, b.placesTo),
     "/api/create": (u, b) => ({ path: createCard(u, b) }),
     "/api/build": (u, b) => build(u, b.acceptIds === true),
     "/api/import": (u, b) => importJson(u, b.data, { acceptIds: b.acceptIds === true, keep: b.keep }),
@@ -150,8 +150,11 @@ export function createLoreServer(recent = new RecentWorlds()) {
     if (path === "/api/home") return send(res, 200, home());
     if (path === "/api/state") {
       const universe = worldOf(req.headers[WORLD_HEADER]);
+      if (searchParams.has("opening")) {
+        addMissingLists(universe);
+        recent.add(universe.root);
+      }
       const result = state(universe);
-      if (searchParams.has("opening")) recent.add(universe.root);
       return send(res, 200, result);
     }
     if (path === "/api/events") {

@@ -21,8 +21,9 @@ export const isGenerated = (card: Card) => card.body.includes(POIS) || (card.isW
 /** The list each placeholder of the card stands for. */
 export function listsOf(card: Card, cards: Card[]): Record<string, string> {
   const lists: Record<string, string> = {};
-  if (card.body.includes(POIS)) lists[POIS] = poisOf(card, cards).filter((p) => p.summary).map((p) => `- ${p.name}: ${p.summary}`).join("\n");
-  if (card.isWorld && card.body.includes(AREAS)) lists[AREAS] = areasOf(cards).map((a) => (a.summary ? `- ${a.name}: ${a.summary}` : `- ${a.name}`)).join("\n");
+  const lines = (listed: Card[]) => listed.map((c) => (c.summary ? `- ${c.name}: ${c.summary}` : `- ${c.name}`)).join("\n");
+  if (card.body.includes(POIS)) lists[POIS] = lines(poisOf(card, cards));
+  if (card.isWorld && card.body.includes(AREAS)) lists[AREAS] = lines(areasOf(cards));
   return lists;
 }
 

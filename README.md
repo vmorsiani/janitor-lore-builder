@@ -37,11 +37,11 @@ The same tool from the command line:
 
 The first time, choose **Create new world** or **Open existing world**. Later, the last world opens by itself. The menu under the world's name, at the top left, has everything else: new and recent worlds, a full check, the settings, import and copy.
 
-To start from an existing lorebook, create a world, then use **Import JSON**: paste the JSON from JanitorAI's `<>` view, or load a file. The cards arrive in the inbox, at the bottom of the tree. Drag each one to **Characters**, to the world (it becomes an area) or to an area (it becomes one of its places). The **Folder** field of a card does the same. Do the areas first. Texts and ids are not changed, so an area that already lists its places by hand keeps that list: replace it with `{{pois}}` when you want it to follow your cards.
+To start from an existing lorebook, create a world, then use **Import JSON**: paste the JSON from JanitorAI's `<>` view, or load a file. The cards arrive in the inbox, at the bottom of the tree. Drag each one to **Characters**, to the world (it becomes an area) or to an area (it becomes one of its places). The **Folder** field of a card does the same. Do the areas first. Texts and ids are not changed, except that an area gets an automatic list of its places at the end, `{{pois}}`, as soon as it has one. If its text already listed them by hand, remove that part.
 
 The tree goes from the world to its areas, then to their places. The + next to an item adds something under it, and the arrow of an area closes it. Drag a card to another area to move it. An area without places can be dragged elsewhere too. `Ctrl+S` saves the open card. The checks and the simulator use your unsaved text.
 
-Files may change on disk while the editor is open: the page follows, and asks what to do if you were editing the same card. Deleted cards go to `.trash/` in the world's folder.
+Files may change on disk while the editor is open: the page follows, and asks what to do if you were editing the same card. **Remove** asks what to do with the places of an area: remove them too, or move them to the inbox. Removed cards go to `.trash/` in the world's folder.
 
 **Copy JSON** builds the export and copies it, ready to paste in JanitorAI's `<>` view.
 
@@ -78,7 +78,7 @@ Other JanitorAI fields (`probability`, `constant`, `enabled`, `activationScript`
 
 Nothing from JanitorAI is lost on the way. Scripts, inclusion groups and extensions are kept in the card and exported unchanged. Fields that this tool does not know go under `janitor:` in the card and are exported exactly as they came. The editor shows them under **Advanced**.
 
-- In an area's `_index.md`, `{{pois}}` is replaced with the list of its POIs that have a `summary`.
+- In an area's `_index.md`, `{{pois}}` is replaced with the list of its POIs, with their `summary` if they have one. An area with POIs always has it: the editor and `import` add it at the end of the text when it is missing.
 - In the world's `_index.md`, `{{areas}}` is replaced with the list of areas, with their `summary` if they have one.
 - A POI **without a text** is only a line in that list. **With a text and `keys`**, it is also an entry.
 

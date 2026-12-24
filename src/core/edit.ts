@@ -1,7 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { AREAS, Card, DEFAULTS, LOGIC, LoreError, type Meta, parseCard, POIS, sameValue, slug } from "./card.js";
+import { poisOf } from "./export.js";
 import { hash, type Universe } from "./universe.js";
+
+const POI_LIST = `Points of Interest:\n${POIS}`;
 
 /** The card changed on disk since the editor read it. */
 export class ConflictError extends LoreError {}
@@ -53,6 +56,19 @@ function readUnchanged(universe: Universe, rel: string, expected: string): strin
 
 export function saveCard(universe: Universe, rel: string, expected: string, edit: Edit) {
   universe.save(applyEdit(parseCard(rel, readUnchanged(universe, rel, expected)), edit));
+  addMissingLists(universe);
+}
+
+/**
+ * Adds the list of places at the end of the areas that have places but no {{pois}}. The rest of the text is not changed.
+ * An area without a text is left alone: it is not an entry, only a line in the world's list.
+ */
+export function addMissingLists(universe: Universe) {
+  const { cards } = universe.load();
+  for (const c of cards) {
+    if (!c.isArea || !c.isEntry || c.body.includes(POIS) || !poisOf(c, cards).length) continue;
+    universe.save(new Card(c.rel, c.meta, `${c.body}\n\n${POI_LIST}`));
+  }
 }
 
 const AREA_CARD = /^areas\/([^/]+)\/_index\.md$/;
@@ -81,13 +97,15 @@ export function moveCard(universe: Universe, rel: string, expected: string, dir:
   mkdirSync(dirname(to), { recursive: true });
   renameSync(from, to);
   if (area) rmSync(dirname(from), { recursive: true });
+  addMissingLists(universe);
   return target;
 }
 
+const trashStamp = () => new Date().toISOString().replace(/[:.]/g, "-");
+
 /** Moves a card to .trash/, next to world/, so that it can be recovered. */
-export function trashCard(universe: Universe, rel: string, expected: string): string {
+export function trashCard(universe: Universe, rel: string, expected: string, stamp = trashStamp()): string {
   readUnchanged(universe, rel, expected);
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const target = join(universe.root, ".trash", stamp, rel);
   mkdirSync(dirname(target), { recursive: true });
   renameSync(universe.file(rel), target);
@@ -95,6 +113,30 @@ export function trashCard(universe: Universe, rel: string, expected: string): st
   const dir = dirname(universe.file(rel));
   if (AREA_CARD.test(rel) && isEmptyFolder(dir)) rmSync(dir, { recursive: true });
   return target;
+}
+
+/** What happens to the places of a removed area. */
+export type PlacesTo = "trash" | "inbox";
+
+/** Moves a card to .trash/. For an area, its places go with it or to the inbox. Returns the new path of the moved ones. */
+export function removeCard(universe: Universe, rel: string, expected: string, placesTo?: PlacesTo): { moved: Record<string, string> } {
+  readUnchanged(universe, rel, expected);
+  const area = AREA_CARD.exec(rel)?.[1], moved: Record<string, string> = {}, stamp = trashStamp();
+  const places = area ? universe.paths().filter((p) => p !== rel && p.startsWith(`areas/${area}/`)) : [];
+  if (places.length && placesTo !== "trash" && placesTo !== "inbox") {
+    throw new LoreError("this area has places: choose what to do with them");
+  }
+  for (const p of places) {
+    if (placesTo === "trash") { trashCard(universe, p, hash(universe.read(p)), stamp); continue; }
+    const base = `_inbox/${p.split("/").at(-1)!.replace(/\.md$/, "")}`;
+    let target = `${base}.md`;
+    for (let n = 2; existsSync(universe.file(target)); n++) target = `${base}-${n}.md`;
+    mkdirSync(dirname(universe.file(target)), { recursive: true });
+    renameSync(universe.file(p), universe.file(target));
+    moved[p] = target;
+  }
+  trashCard(universe, rel, expected, stamp); // last: its folder goes away once it is empty
+  return { moved };
 }
 
 export interface NewCard {
@@ -113,9 +155,10 @@ export function createCard(universe: Universe, { name, kind, dir }: NewCard): st
     : `${dir}/${slug(name)}.md`;
   checkPath(rel);
   if (existsSync(universe.file(rel))) throw new LoreError(`${rel} already exists`);
-  const body = { world: `World: ${name}\n\nAreas:\n${AREAS}`, area: `Area: ${name}\n\nPoints of Interest:\n${POIS}`, card: "" }[kind];
+  const body = { world: `World: ${name}\n\nAreas:\n${AREAS}`, area: `Area: ${name}\n\n${POI_LIST}`, card: "" }[kind];
   const isPoi = rel.split("/").at(-2) === "poi";
   universe.save(new Card(rel, isPoi ? { name } : { name, keys: [name] }, body));
+  addMissingLists(universe);
   return rel;
 }
 

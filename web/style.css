@@ -26,7 +26,9 @@ button { cursor: pointer; white-space: nowrap; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-button.danger { color: var(--error); }
+button.remove { background: #c0312a; border-color: #c0312a; color: #fff; }
+button.remove:hover:not(:disabled) { background: #a32620; border-color: #a32620; }
+button.remove svg { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 button.link { border: 0; background: none; padding: 0; text-align: left; white-space: normal; }
 button.link:hover { text-decoration: underline; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -92,6 +94,7 @@ aside { border-left: 1px solid var(--line); display: flex; flex-direction: colum
 .icon { border: 0; background: none; width: 26px; padding: 4px 0; flex: none; text-align: center; color: var(--muted); }
 .icon:hover { background: var(--soft); color: var(--text); }
 .children { margin-left: 14px; padding-left: 6px; border-left: 1px solid var(--line); }
+.children .children { margin-left: 34px; }
 .children .group { margin-bottom: 0; padding: 1px; }
 .empty { color: var(--muted); padding: 4px 8px; }
 

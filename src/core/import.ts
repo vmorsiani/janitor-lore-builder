@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Card, DEFAULTS, flat, LOGIC, LoreError, type Meta, sameValue, slug } from "./card.js";
+import { addMissingLists } from "./edit.js";
 import { listsOf, ordered, render, toJson } from "./export.js";
 import { idProblems } from "./ids.js";
 import { showProblem } from "./lint.js";
@@ -254,7 +255,7 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
       const isBaseOf = (side: Side, k: Known) => side === "online" ? clean(k.entry.content) === text
         : body === (hasLists ? restoreLists(clean(k.entry.content), k.lists ?? lists, body) : clean(k.entry.content));
       const note = restored === undefined
-        ? "Its automatic list was edited on JanitorAI. The list comes from the short descriptions of the cards: keep yours and edit them there, or the text will no longer follow your cards."
+        ? "Its automatic list was edited on JanitorAI. The list comes from the short descriptions of the cards: keep yours and edit them there. Otherwise this list stays as it is in the text."
         : undefined;
       if (restored !== body && takeOnline("content", isBaseOf, body, restored ?? text, note)) body = restored ?? text;
     }
@@ -290,6 +291,7 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
     writeAtomic(join(universe.root, file), c.online + "\n");
     result.messages.push(`${c.path}: the text you did not keep is in ${file}`);
   }
+  addMissingLists(universe);
   universe.saveIds(universe.loadAll());
   recordImport(universe, inOrder.map((e) => imported.get(e)!));
   if (matched.size) result.messages.push(`${matched.size} card(s) linked to their id on JanitorAI`);
