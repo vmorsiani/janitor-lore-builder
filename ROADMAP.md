@@ -6,7 +6,7 @@
 - Local web editor: card tree with drag and drop, card editor, live checks and simulator, JSON import and copy.
 
 ## Next
-- Choose the repository name (ideas: `loretree`, `lorekeeper`, `lorebook-studio`) and a license.
+- Choose the final name (ideas: `loretree`, `lorekeeper`, `lorebook-studio`).
 - Publish to npm, so that `npx` works without cloning.
 
 ## Later

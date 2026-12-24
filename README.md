@@ -92,3 +92,7 @@ Tokens are estimated (4 characters = 1 token). The simulator imitates JanitorAI 
 TypeScript without a framework or a bundler. `src/core` holds the logic shared by the CLI (`src/cli.ts`) and the local server (`src/server.ts`); `src/web/app.ts` is the page.
 
     npm test
+
+## License
+
+[Beerware](LICENSE): do whatever you want with it, and if we meet some day, you can buy me a beer. 🍺
