@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { backUp, listBackups, restoreBackup } from "../core/backup.js";
 import { DEFAULTS, parseCard, formatCard } from "../core/card.js";
 import { diffWords } from "../core/diff.js";
 import { addMissingLists, addSection, ConflictError, createCard, createMissingCard, createWorldCard, type InsideTo, moveCard, removeCard, removeSection, saveCard, sections } from "../core/edit.js";
@@ -104,6 +105,57 @@ test("importing again keeps the lists of one type", () => {
   online(data, "Ferry Guild", (e) => { e.content = e.content.replace("Old.", "New."); });
   assert.deepEqual(importJson(u, data).conflicts, []);
   assert.equal(cardNamed("Ferry Guild").body, body.replace("Old.", "New."));
+});
+
+test("a backup is a complete world, and does not contain the other backups", () => {
+  importJson(u, uploaded());
+  removeCard(u, ODILE, hash(u.read(ODILE)));
+  const before = u.paths().map((p) => u.read(p)), first = backUp(u), second = backUp(u);
+  assert.match(first, /\.backup[\\/]\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$/);
+  assert.notEqual(first, second);
+  assert.deepEqual(readdirSync(second).sort(), [".trash", "dist", "world", "world.yaml"]);
+  writeFileSync(u.file(BELL), "changed");
+  const copy = new Universe(second);
+  assert.deepEqual([copy.paths().map((p) => copy.read(p)), listTrash(copy).length], [before, 1]);
+});
+
+test("restoring a backup, after a copy of the current world", () => {
+  importJson(u, uploaded());
+  const files = () => [u.paths(), u.paths().map((p) => u.read(p)), listTrash(u).map((t) => t.path), readFileSync(u.sync, "utf8")];
+  const old = files();
+  backUp(u);
+  const [first] = listBackups(u);
+  assert.ok(Math.abs(first!.madeAt - Date.now()) < 60_000);
+  assert.equal(first!.cards, u.paths().length);
+  removeCard(u, ODILE, hash(u.read(ODILE)));
+  createCard(u, { name: "Gulls", to: "events" });
+  build(u, true);
+  const recent = files(), before = restoreBackup(u, first!.name);
+  assert.deepEqual(files(), old);
+  assert.ok(!existsSync(u.file("events")) && !existsSync(join(dir, ".restoring")));
+  assert.deepEqual(listBackups(u).map((b) => b.name), [basename(before), first!.name]);
+  restoreBackup(u, basename(before)); // and back
+  assert.deepEqual(files(), recent);
+
+  for (const [name, file] of [["2026-01-02_03-04-05.partial", "world.yaml"], ["2026-01-02_03-04-06", "notes.txt"]] as const) {
+    mkdirSync(join(dir, ".backup", name, "world"), { recursive: true });
+    writeFileSync(join(dir, ".backup", name, file), "name: x\n");
+  }
+  assert.equal(listBackups(u).length, 3);
+  for (const name of ["../world", "", "2026-01-02_03-04-06"]) assert.throws(() => restoreBackup(u, name), /no longer there/);
+});
+
+test("a backup from the first layout can be restored, then is converted", () => {
+  const name = "2026-01-02T03-04-05-678Z", copy = join(dir, ".backup", name);
+  mkdirSync(join(copy, "world", "areas", "north", "poi"), { recursive: true });
+  writeFileSync(join(copy, "world.yaml"), "name: Isle\n");
+  writeFileSync(join(copy, "world", "areas", "north", "_index.md"), "---\nname: North\nkeys: [north]\n---\nCold.\n\n{{pois}}\n");
+  writeFileSync(join(copy, "world", "areas", "north", "poi", "mill.md"), "---\nname: Mill\n---\n");
+  assert.equal(listBackups(u)[0]!.madeAt, Date.parse("2026-01-02T03:04:05.678Z"));
+  restoreBackup(u, name);
+  assert.ok(upgrade(u));
+  assert.deepEqual(u.paths(), ["locations/north.md", "locations/north/mill.md"]);
+  assert.ok(existsSync(join(copy, "world", "areas", "north", "poi", "mill.md")));
 });
 
 test("a world card from layout 2 keeps its export", () => {

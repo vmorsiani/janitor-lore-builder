@@ -1,5 +1,6 @@
 import type { CardView, Home, Preview, State } from "../api.js";
 import type { Meta } from "../core/card.js";
+import type { Backup } from "../core/backup.js";
 import { diffWords, type Piece } from "../core/diff.js";
 import type { InsideTo, Moved, NewCard, Placed } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
@@ -1107,6 +1108,48 @@ async function worldSettings() {
   });
 }
 
+/** Asks what to do with unsaved cards, which a copy of the world would not contain. False if the user cancels. */
+async function settleUnsaved(without: string): Promise<boolean> {
+  if (!drafts.size) return true;
+  const answer = await choose("Some cards are not saved", [{ label: "Save them first", value: "save" }, { label: without, value: "skip" }],
+    h("p", {}, "A backup is a copy of what is saved. These changes are not:"), messageList([...drafts.keys()].map(nameAt)));
+  if (answer === "save") {
+    for (const path of [...drafts.keys()]) await save(path);
+    if (drafts.size) throw new Error(`Nothing was done, this could not be saved: ${[...drafts.keys()].map(nameAt).join(", ")}`);
+  }
+  return answer !== undefined;
+}
+
+async function backUpWorld() {
+  if (!await settleUnsaved("Back up without them")) return;
+  const { folder } = await api<{ folder: string }>("backup", {});
+  await ask("Backup done", "OK",
+    h("p", {}, "The whole world was copied, with its settings and its trash can. The copy is in:"), h("div", { className: "path" }, folder),
+    h("p", {}, "To go back to it, use Restore backup… in the menu."));
+}
+
+async function restoreWorld() {
+  const backups = await api<Backup[]>("backups", {});
+  const date = (b: Backup) => new Date(b.madeAt).toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" });
+  let chosen: Backup | undefined;
+  await ask("Restore a backup", "Close",
+    h("p", {}, backups.length ? "Choose the version to go back to:" : "No backup yet. Make one with Back up world, in the menu."),
+    h("div", { className: "report" }, ...backups.map((b) => h("button", { type: "button", className: "recent", onclick: () => { chosen = b; dismiss(); } },
+      date(b), h("small", {}, countOf(b.cards, "card"))))));
+  if (!chosen || !await settleUnsaved("Lose these changes")) return;
+  if (!await ask("Restore this backup?", "Restore",
+    h("p", {}, `The world goes back to how it was on ${date(chosen)}, with ${countOf(chosen.cards, "card")}. The world as it is now is backed up first, so you can come back to it. JanitorAI does not change until you paste a new export there.`))) return;
+  const { folder } = await api<{ folder: string }>("backup/restore", { name: chosen.name });
+  drafts.clear();
+  openPath = undefined;
+  trashOpen = false;
+  const { backup } = await api<State>("state?opening"); // converts a copy made by an earlier version
+  await refresh();
+  renderEditor();
+  await ask("Backup restored", "OK", h("p", {}, "The world as it was just before is in:"), h("div", { className: "path" }, folder),
+    backup !== undefined && h("p", {}, "This backup came from an earlier version of Lore Builder, so its cards were converted. The backup itself did not change."));
+}
+
 const countOf = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function problemSummary(): string {
@@ -1129,7 +1172,7 @@ function renderMenu(recent: WorldInfo[]) {
     item("New world…", newWorld), item("Open world…", openWorld),
     ...(!worldOpen() ? [] : [
       h("h3", {}, state.name),
-      item("Check world", checkWorld, problemSummary()), item("World settings…", worldSettings),
+      item("Check world", checkWorld, problemSummary()), item("World settings…", worldSettings), item("Back up world", backUpWorld), item("Restore backup…", restoreWorld),
       item("Import JSON…", importWorld), item("Copy JSON", () => copyJson()),
     ]),
     ...(!others.length ? [] : [h("h3", {}, "Recent worlds"), ...others.map((w) => {

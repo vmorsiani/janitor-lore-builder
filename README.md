@@ -55,6 +55,8 @@ The **Enabled** switch of a card turns it off without moving it, to try things o
 
 Files may change on disk while the editor is open: the page follows, and asks what to do if you were editing the same card. **Remove** asks what to do with the cards inside: remove them too, or move them to the inbox. Removed cards go to the **Trash can**, at the bottom left, where you can restore them, with what was inside, or empty it for good. On disk, it is `.trash/` in the world's folder, and it is never exported.
 
+**Back up world**, in the menu, copies the whole world to `.backup/` in its folder, under the date and time. **Restore backup…** lists these copies by date and puts the world back as it was, after a copy of its current state, so that you can always come back. The export history and the trash can are restored too. Backups are never exported. They stay on the same disk: copy them elsewhere to be safe.
+
 **Copy JSON** builds the export and copies it, ready to paste in JanitorAI's `<>` view.
 
 ## A world on disk
@@ -71,6 +73,7 @@ Files may change on disk while the editor is open: the page follows, and asks wh
         _drafts/*.md                        exported as disabled
       dist/lorebook.json                    the generated export
       dist/ids.json                         the known ids
+      .backup/<date and time>/              the backups
       dist/sync.json                        what was exchanged with JanitorAI, to merge online edits
 
 See [demo/](demo) for a complete example. Keep your own worlds outside this repository.
@@ -143,7 +146,7 @@ This relies on `dist/sync.json`. Without it, any difference is asked for, becaus
 
 ## Worlds from an earlier version
 
-The first worlds used to have areas (`areas/<name>/_index.md`) with places (`poi/*.md`), and the lists `{{areas}}` and `{{pois}}`. They are converted the first time they are opened: areas and places become ordinary locations, still inside each other, and the lists become `{{children}}`, or `{{children:location}}` in the card of the world. Ids and settings do not change. A copy of the world as it was is kept in its `.backup/` folder. `layout` in `world.yaml` tells that it is done.
+The first worlds used to have areas (`areas/<name>/_index.md`) with places (`poi/*.md`), and the lists `{{areas}}` and `{{pois}}`. They are converted the first time they are opened: areas and places become ordinary locations, still inside each other, and the lists become `{{children}}`, or `{{children:location}}` in the card of the world. Ids and settings do not change. A copy of the world as it was is kept in its `.backup/` folder, with the other backups. `layout` in `world.yaml` tells that it is done.
 
 ## Limits
 

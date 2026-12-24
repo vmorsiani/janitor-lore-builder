@@ -7,6 +7,7 @@
 - Ready-to-run zips for Windows, macOS and Linux, built by GitHub Actions on each release.
 - Create, open, check and set up worlds from the page, without the command line.
 - A real tree: any card can contain cards of any type, at any depth.
+- Back up and restore a world from the menu.
 - Import merges edits made on JanitorAI with local ones, field by field, and asks when both changed.
 
 ## Next

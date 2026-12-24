@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CardView, type Home, type Preview, type PreviewRequest, type State, WORLD_HEADER } from "./api.js";
+import { backUp, listBackups, restoreBackup } from "./core/backup.js";
 import { type Card, LoreError, parseCard, tokens } from "./core/card.js";
 import { addMissingLists, addSection, applyEdit, ConflictError, createCard, createMissingCard, createWorldCard, moveCard, removeCard, removeSection, saveCard, sections } from "./core/edit.js";
 import { build, ordered, render } from "./core/export.js";
@@ -139,6 +140,9 @@ export function createLoreServer(recent = new RecentWorlds()) {
     "/api/create/missing": (u, b) => ({ path: createMissingCard(u, b.path) }),
     "/api/build": (u, b) => build(u, b.acceptIds === true),
     "/api/import": (u, b) => importJson(u, b.data, { acceptIds: b.acceptIds === true, keep: b.keep, skipTrashed: b.skipTrashed === true }),
+    "/api/backup": (u) => ({ folder: backUp(u) }),
+    "/api/backups": (u) => listBackups(u),
+    "/api/backup/restore": (u, b) => ({ folder: restoreBackup(u, b.name) }),
     "/api/settings": (u, b) => { saveSettings(u, b); return {}; },
   };
 

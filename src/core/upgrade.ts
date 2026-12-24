@@ -3,9 +3,10 @@
  * areas/<area>/poi/*.md for its places, with their own placeholders. Both are now ordinary cards of locations/.
  * Before layout 3, {{children}} only listed the locations in the card of the world.
  */
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { parseDocument } from "yaml";
+import { backUp } from "./backup.js";
 import { CHILDREN } from "./card.js";
 import { freePath, moveFile } from "./edit.js";
 import { listOf, LOCATIONS } from "./sections.js";
@@ -42,10 +43,7 @@ export function upgrade(universe: Universe): string | undefined {
   const isOld = universe.paths().some((p) => { const text = universe.read(p); return pathOf(p) !== p || withLists(text, p) !== text; });
   let backup: string | undefined;
   if (isOld) {
-    backup = join(universe.root, ".backup", new Date().toISOString().replace(/[:.]/g, "-"));
-    for (const from of [universe.settings, universe.world, dirname(universe.out), universe.trash]) {
-      if (existsSync(from)) cpSync(from, join(backup, basename(from)), { recursive: true });
-    }
+    backup = backUp(universe);
     convert(universe, pathOf);
   }
   if (!settings.contents) settings.contents = settings.createNode({}) as never;
