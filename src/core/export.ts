@@ -1,7 +1,7 @@
 import { AREAS, type Card, compare, DEFAULTS, LOGIC, LoreError, type Meta, POIS, tokens } from "./card.js";
 import { lint, type Problem } from "./lint.js";
 import { idProblems } from "./ids.js";
-import { recordExport } from "./sync.js";
+import { knownAs, recordExport, snapshots } from "./sync.js";
 import { type Universe, writeAtomic } from "./universe.js";
 
 const byRank = (a: Card, b: Card) => a.rank - b.rank || compare(a.name, b.name);
@@ -61,17 +61,24 @@ export interface BuildResult {
   count: number;
   tokens: number;
   errors: Problem[];
-  /** Changed or missing ids: they block the build unless acceptIds is set. */
+  /** Changed or missing ids, and entries that became drafts: they block the build unless acceptIds is set. */
   idErrors: Problem[];
   /** Cards still waiting for an id from JanitorAI. */
   withoutId: string[];
+}
+
+/** Drafts that were in the last export or import: without them, the new export removes them from JanitorAI. */
+function newDrafts(universe: Universe, cards: Card[]): Problem[] {
+  const last = snapshots(universe).at(-1) ?? [], published = new Set(cards.filter((c) => c.isEntry).map((c) => c.name));
+  return cards.filter((c) => c.isDraft && knownAs(last, c) && (c.id || !published.has(c.name))).map((c) => (
+    { level: "error", message: `"${c.name}" is now a draft: it will be gone from JanitorAI once you paste this export there` }));
 }
 
 export function build(universe: Universe, acceptIds = false): BuildResult {
   const cards = universe.loadAll();
   const errors = lint(cards, universe.config()).filter((p) => p.level === "error");
   const { changed, gone } = idProblems(cards, universe.knownIds());
-  const idErrors = acceptIds ? [] : [...changed, ...gone];
+  const idErrors = acceptIds ? [] : [...changed, ...gone, ...newDrafts(universe, cards)];
   const entries = ordered(cards).map((c, i) => toJson(c, i + 1, cards));
   const result: BuildResult = {
     count: entries.length, errors, idErrors,
@@ -79,7 +86,7 @@ export function build(universe: Universe, acceptIds = false): BuildResult {
     withoutId: cards.filter((c) => c.isEntry && !c.id).map((c) => c.rel),
   };
   if (errors.length || idErrors.length) return result;
-  if (!entries.length) throw new LoreError("No card has a text: nothing to export.");
+  if (!entries.length) throw new LoreError(cards.some((c) => c.isDraft) ? "Nothing to export: drafts are left out, and no other card has a text." : "No card has a text: nothing to export.");
   result.json = JSON.stringify(entries, null, 2) + "\n";
   writeAtomic(universe.out, result.json);
   universe.saveIds(cards);

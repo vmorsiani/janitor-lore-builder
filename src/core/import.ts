@@ -1,11 +1,11 @@
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Card, DEFAULTS, flat, LOGIC, LoreError, type Meta, sameValue, slug } from "./card.js";
-import { addMissingLists } from "./edit.js";
+import { addMissingLists, freePath } from "./edit.js";
 import { listsOf, ordered, render, toJson } from "./export.js";
 import { idProblems } from "./ids.js";
 import { showProblem } from "./lint.js";
 import { clean, type Known, knownAs, recordImport, restoreLists, type Snapshot, snapshots } from "./sync.js";
+import { listTrash, type Trashed } from "./trash.js";
 import { hash, type Universe, writeAtomic } from "./universe.js";
 
 type Entry = Meta & { id: string };
@@ -45,7 +45,8 @@ function matchNew(data: Entry[], cards: Card[], history: Snapshot[]) {
   const local = new Set(cards.map((c) => c.id).filter(Boolean));
   const online = new Set(data.map((e) => e.id));
   const todo = new Set(data.filter((e) => !local.has(e.id)));
-  const free = new Set(cards.filter((c) => c.isEntry && !c.id));
+  // A draft without an id may have been exported, then uploaded, before it became a draft.
+  const free = new Set(cards.filter((c) => !c.id && (c.isEntry || (c.isDraft && history.some((s) => knownAs(s, c))))));
   const lost = new Set(cards.filter((c) => c.isEntry && c.id && !online.has(c.id)));
   // The card may have changed since it was uploaded: its exported versions count too.
   const versions = new Map([...free, ...lost].map((c) =>
@@ -118,6 +119,8 @@ export interface ImportOptions {
   acceptIds?: boolean;
   /** The side to keep for each conflict, by key, or for all of them. */
   keep?: Record<string, Side> | Side;
+  /** Leaves out the entries whose card is in the trash can. */
+  skipTrashed?: boolean;
 }
 
 export interface ImportResult {
@@ -127,6 +130,8 @@ export interface ImportResult {
   needsAcceptIds: boolean;
   /** If not empty, nothing was written: `keep` must settle them. */
   conflicts: Conflict[];
+  /** If not empty, nothing was written: restore these cards, or leave them out with `skipTrashed`. */
+  trashed: Trashed[];
   updated: number;
   created: number;
   messages: string[];
@@ -186,14 +191,14 @@ function likelyBases(history: Snapshot[], pairs: [Entry, Card][]): Snapshot[] {
  * Imports a JanitorAI export. In a card that already exists, only what changed online is updated.
  * Nothing is written if an id is wrong, or if a field changed on both sides and `keep` does not settle it.
  */
-export function importJson(universe: Universe, raw: unknown, { acceptIds = false, keep = {} }: ImportOptions = {}): ImportResult {
+export function importJson(universe: Universe, raw: unknown, { acceptIds = false, keep = {}, skipTrashed = false }: ImportOptions = {}): ImportResult {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) raw = (raw as Meta).entries ?? raw;
   const items = raw && typeof raw === "object" ? Object.values(raw) : [];
   if (!items.length || items.some((e) => !e || typeof e !== "object")) {
     throw new LoreError("This JSON is not a JanitorAI lorebook export.");
   }
   const cards = universe.loadAll();
-  const result: ImportResult = { errors: [], needsAcceptIds: false, conflicts: [], updated: 0, created: 0, messages: [] };
+  const result: ImportResult = { errors: [], needsAcceptIds: false, conflicts: [], trashed: [], updated: 0, created: 0, messages: [] };
   result.errors = importErrors(items, cards, universe);
   if (result.errors.length) return result;
 
@@ -208,6 +213,11 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
   const matched = new Map([...linked, ...moved]);
   const byId = new Map(cards.filter((c) => c.id).map((c) => [c.id!, c]));
   const cardOf = (e: Entry) => byId.get(e.id) ?? matched.get(e.id);
+  const inTrash = new Map(listTrash(universe).filter((t) => t.id).reverse().map((t) => [t.id!, t])); // the latest one wins
+  if (!skipTrashed) {
+    result.trashed = data.flatMap((e) => { const t = !cardOf(e) && inTrash.get(e.id); return t ? [t] : []; });
+    if (result.trashed.length) return result;
+  }
   // Usual exports number the entries from their position; any other numbering is kept as it is.
   const regular = data.every((e) => typeof e.priority === "number" && e.insertion_order === e.priority * 100)
     && new Set(data.map((e) => e.priority)).size === data.length;
@@ -240,6 +250,7 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
     };
 
     const mine = comparable(toJson(card, 0, cards)), theirs = comparable(e);
+    if (card.isDraft && !("tags" in card.meta)) mine.tags = theirs.tags; // implied by its next folder
     for (const field of Object.keys({ ...mine, ...theirs })) {
       if (sameValue(mine[field], theirs[field])) continue;
       const sides = { local: mine, online: theirs };
@@ -275,11 +286,15 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
   result.updated = toSave.length;
   for (const [i, e] of data.entries()) {
     if (cardOf(e)) continue;
+    if (inTrash.has(e.id)) {
+      // What changed online was not taken: keep the version from before, to see the change if the card is restored.
+      const before = (bases.at(-1) ?? []).find((k) => k.entry.id === e.id);
+      if (before) imported.set(e, before);
+      continue;
+    }
     const meta = metaOf(e, i + 1, regular);
     if (list(e.tags).length) meta.tags = e.tags;
-    const base = `_inbox/${slug(nameOf(e))}`;
-    let rel = `${base}.md`;
-    for (let n = 2; existsSync(universe.file(rel)); n++) rel = `${base}-${n}.md`;
+    const rel = freePath(universe, `_inbox/${slug(nameOf(e))}`);
     universe.save(new Card(rel, meta, contentOf(e)));
     imported.set(e, { entry: e, path: rel });
     result.created++;
@@ -293,7 +308,7 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
   }
   addMissingLists(universe);
   universe.saveIds(universe.loadAll());
-  recordImport(universe, inOrder.map((e) => imported.get(e)!));
+  recordImport(universe, inOrder.flatMap((e) => imported.get(e) ?? []));
   if (matched.size) result.messages.push(`${matched.size} card(s) linked to their id on JanitorAI`);
   const online = new Set(data.map((e) => e.id)), reattached = new Set(matched.values());
   for (const c of cards) {

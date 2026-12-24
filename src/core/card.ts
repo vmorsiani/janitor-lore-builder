@@ -76,8 +76,10 @@ export class Card {
   /** An area: a folder of areas/, described by its _index.md. */
   get isArea() { return /^areas\/[^/]+\/_index\.md$/.test(this.rel); }
   get isPoi() { return this.parts.at(-2) === "poi"; }
-  /** Without a text, a POI is only a line in its area's list. */
-  get isEntry() { return this.body !== ""; }
+  /** In _drafts/: never exported, until it is moved to another folder. */
+  get isDraft() { return this.parts[0] === "_drafts"; }
+  /** Whether it is exported. Without a text, a POI is only a line in its area's list. */
+  get isEntry() { return this.body !== "" && !this.isDraft; }
 
   /** Tags implied by the folder. */
   get folderTags(): string[] {

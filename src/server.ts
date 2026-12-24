@@ -11,6 +11,7 @@ import { idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
 import { lint } from "./core/lint.js";
 import { simulate } from "./core/sim.js";
+import { emptyTrash, listTrash, restoreCard } from "./core/trash.js";
 import { hash, Universe } from "./core/universe.js";
 import { createWorld, defaultFolder, listFolder, openWorld, RecentWorlds, saveSettings } from "./core/worlds.js";
 
@@ -41,7 +42,7 @@ function state(universe: Universe): State {
     }
   }
   const { name, maxTokens, genericKeys } = universe.config();
-  return { name, root: universe.root, maxTokens, genericKeys: [...genericKeys], cards, invalid, folders: folders(universe) };
+  return { name, root: universe.root, maxTokens, genericKeys: [...genericKeys], cards, invalid, folders: folders(universe), trash: listTrash(universe) };
 }
 
 /** Checks and simulation, as if the open card's draft were saved. */
@@ -66,7 +67,7 @@ function preview(universe: Universe, { text, path, edit }: PreviewRequest): Prev
 
 /** Changes whenever a file the page depends on is added, removed or modified. */
 function signature(universe: Universe): string {
-  const files = [...universe.paths().map((p) => universe.file(p)), universe.settings, universe.ids, universe.out];
+  const files = [...universe.paths().map((p) => universe.file(p)), universe.settings, universe.ids, universe.out, universe.trash];
   return files.map((f) => {
     const s = statSync(f, { throwIfNoEntry: false });
     return s ? `${f}:${s.mtimeMs}:${s.size}` : f;
@@ -126,9 +127,11 @@ export function createLoreServer(recent = new RecentWorlds()) {
     "/api/save": (u, b) => { saveCard(u, b.path, b.hash, b.edit); return {}; },
     "/api/move": (u, b) => ({ path: moveCard(u, b.path, b.hash, b.dir) }),
     "/api/remove": (u, b) => removeCard(u, b.path, b.hash, b.placesTo),
+    "/api/restore": (u, b) => ({ path: restoreCard(u, b.file) }),
+    "/api/empty-trash": (u) => { emptyTrash(u); return {}; },
     "/api/create": (u, b) => ({ path: createCard(u, b) }),
     "/api/build": (u, b) => build(u, b.acceptIds === true),
-    "/api/import": (u, b) => importJson(u, b.data, { acceptIds: b.acceptIds === true, keep: b.keep }),
+    "/api/import": (u, b) => importJson(u, b.data, { acceptIds: b.acceptIds === true, keep: b.keep, skipTrashed: b.skipTrashed === true }),
     "/api/settings": (u, b) => { saveSettings(u, b); return {}; },
   };
 

@@ -18,13 +18,14 @@ export function lint(cards: Card[], config: Config): Problem[] {
     const warn = (message: string) => problems.push({ level: "warning", path: c.rel, message });
 
     for (const k of Object.keys(c.meta)) if (!KNOWN.has(k)) warn(`unknown field "${k}"`);
-    if (!c.isEntry) {
-      if (!c.isPoi && !(c.isArea && c.summary)) warn("empty card, skipped by build");
-      continue;
-    }
     if (c.id) {
       if (idOwner.has(c.id)) error(`same id as ${idOwner.get(c.id)}`);
       idOwner.set(c.id, c.rel);
+    }
+    if (c.isDraft) continue; // unfinished by nature
+    if (!c.isEntry) {
+      if (!c.isPoi && !(c.isArea && c.summary)) warn("empty card, skipped by build");
+      continue;
     }
     const squash = (s: string) => s.replace(/[\s,]+/g, "");
     if ((c.meta.keysRaw != null && squash(c.keysRaw) !== squash(c.keys.join()))

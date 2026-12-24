@@ -3,6 +3,7 @@ import type { Meta } from "./core/card.js";
 import type { Edit } from "./core/edit.js";
 import type { Problem } from "./core/lint.js";
 import type { SimHit } from "./core/sim.js";
+import type { Trashed } from "./core/trash.js";
 import type { WorldInfo } from "./core/worlds.js";
 
 /** Header, or query parameter, naming the folder of the world a request is about (URI-encoded). */
@@ -37,6 +38,7 @@ export interface State {
   cards: CardView[];
   invalid: { path: string; message: string }[];
   folders: string[];
+  trash: Trashed[];
 }
 
 export interface PreviewRequest { text: string; path?: string; edit?: Edit }

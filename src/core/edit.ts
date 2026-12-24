@@ -40,6 +40,13 @@ export function applyEdit(card: Card, { fields, body }: Edit): Card {
   return new Card(card.rel, meta, body ?? card.body);
 }
 
+/** The path of a new card: `base`.md, or with a number if it is taken. */
+export function freePath(universe: Universe, base: string): string {
+  let rel = `${base}.md`;
+  for (let n = 2; existsSync(universe.file(rel)); n++) rel = `${base}-${n}.md`;
+  return rel;
+}
+
 /** Refuses any path that would leave world/. */
 function checkPath(rel: string) {
   const ok = rel.endsWith(".md") && rel.split("/").every((p) => p && !p.startsWith(".") && !/[\\\0:]/.test(p));
@@ -71,7 +78,7 @@ export function addMissingLists(universe: Universe) {
   }
 }
 
-const AREA_CARD = /^areas\/([^/]+)\/_index\.md$/;
+export const AREA_CARD = /^areas\/([^/]+)\/_index\.md$/;
 
 /** Whether a folder has no file left, apart from `except`. */
 const isEmptyFolder = (dir: string, except?: string) => !readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -106,7 +113,7 @@ const trashStamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 /** Moves a card to .trash/, next to world/, so that it can be recovered. */
 export function trashCard(universe: Universe, rel: string, expected: string, stamp = trashStamp()): string {
   readUnchanged(universe, rel, expected);
-  const target = join(universe.root, ".trash", stamp, rel);
+  const target = join(universe.trash, stamp, rel);
   mkdirSync(dirname(target), { recursive: true });
   renameSync(universe.file(rel), target);
   // Without this, a deleted area would come back as an empty one.
@@ -128,9 +135,7 @@ export function removeCard(universe: Universe, rel: string, expected: string, pl
   }
   for (const p of places) {
     if (placesTo === "trash") { trashCard(universe, p, hash(universe.read(p)), stamp); continue; }
-    const base = `_inbox/${p.split("/").at(-1)!.replace(/\.md$/, "")}`;
-    let target = `${base}.md`;
-    for (let n = 2; existsSync(universe.file(target)); n++) target = `${base}-${n}.md`;
+    const target = freePath(universe, `_inbox/${p.split("/").at(-1)!.replace(/\.md$/, "")}`);
     mkdirSync(dirname(universe.file(target)), { recursive: true });
     renameSync(universe.file(p), universe.file(target));
     moved[p] = target;
@@ -165,7 +170,7 @@ export function createCard(universe: Universe, { name, kind, dir }: NewCard): st
 /** The folders a card can be moved to. */
 export function folders(universe: Universe): string[] {
   const areas = join(universe.world, "areas");
-  const found = new Set(["characters"]);
+  const found = new Set(["characters", "_drafts"]);
   if (existsSync(areas)) {
     for (const d of readdirSync(areas, { withFileTypes: true })) {
       if (d.isDirectory()) found.add(`areas/${d.name}/poi`);

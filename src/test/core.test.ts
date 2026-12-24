@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -12,6 +12,7 @@ import { importJson } from "../core/import.js";
 import { lint } from "../core/lint.js";
 import { closest } from "../core/similar.js";
 import { simulate } from "../core/sim.js";
+import { emptyTrash, listTrash, restoreCard } from "../core/trash.js";
 import { hash, Universe } from "../core/universe.js";
 
 const DEMO = fileURLToPath(new URL("../../demo", import.meta.url));
@@ -122,6 +123,92 @@ test("removing an area removes its places or moves them to the inbox", () => {
   assert.deepEqual(u.paths().filter((p) => p.startsWith("areas/")), []);
   assert.ok(!existsSync(u.file("areas/harbor")) && !existsSync(u.file("areas/cliff-top")));
   assert.deepEqual(remove(ODILE).moved, {});
+});
+
+test("trash can: list, restore in place or in the inbox, empty", () => {
+  const remove = (rel: string, placesTo?: "trash" | "inbox") => removeCard(u, rel, hash(u.read(rel)), placesTo);
+  const restore = (path: string) => restoreCard(u, listTrash(u).find((t) => t.path === path)!.file);
+  const odile = u.read(ODILE), harbor = "areas/harbor/_index.md", bell = "areas/harbor/poi/drowned-bell.md";
+  remove(ODILE);
+  assert.deepEqual(listTrash(u).map((t) => [t.name, t.path, t.kind]), [["Odile Marsh", ODILE, "card"]]);
+  assert.ok(Math.abs(listTrash(u)[0]!.removedAt - Date.now()) < 60_000);
+  assert.ok(!build(u).json!.includes("lighthouse keeper"));
+  assert.equal(restore(ODILE), ODILE);
+  assert.equal(u.read(ODILE), odile);
+  assert.deepEqual(readdirSync(u.trash), []);
+
+  remove(harbor, "trash");
+  assert.equal(restore("areas/harbor/poi/net-loft.md"), "_inbox/net-loft.md"); // its area is gone
+  assert.equal(restore(harbor), harbor);
+  assert.equal(restore(bell), bell);
+  remove(ODILE);
+  createCard(u, { name: "Odile Marsh", kind: "card", dir: "characters" });
+  assert.equal(restore(ODILE), "_inbox/odile-marsh.md"); // its place is taken
+  assert.throws(() => restoreCard(u, "../world/_index.md"), /no longer/);
+  remove(bell);
+  emptyTrash(u);
+  assert.deepEqual([listTrash(u), existsSync(u.trash), existsSync(u.world)], [[], false, true]);
+});
+
+test("import asks about the entries whose card is in the trash can", () => {
+  importJson(u, uploaded());
+  const data = exported(), before = u.paths().length;
+  removeCard(u, ODILE, hash(u.read(ODILE)));
+  assert.deepEqual(importJson(u, data).trashed.map((t) => t.name), ["Odile Marsh"]);
+  online(data, "Odile Marsh", (e) => { e.minMessages = 2; });
+  const skipped = importJson(u, data, { skipTrashed: true });
+  assert.deepEqual([skipped.trashed, skipped.created, u.paths().length], [[], 0, before - 1]);
+  assert.equal(exported().length, data.length - 1);
+  restoreCard(u, listTrash(u)[0]!.file);
+  online(data, "Odile Marsh", (e) => { e.probability = 5; });
+  const r = importJson(u, data);
+  assert.deepEqual([r.trashed, r.conflicts, r.created], [[], [], 0]);
+  const { probability, minMessages } = cardNamed("Odile Marsh").meta;
+  assert.deepEqual([probability, minMessages], [5, 2]); // also what changed while it was in the trash can
+  removeCard(u, ODILE, hash(u.read(ODILE)));
+  emptyTrash(u);
+  assert.equal(importJson(u, data).created, 1); // nothing left to restore: back in the inbox
+});
+
+test("drafts are never exported, and are not checked", () => {
+  const rel = createCard(u, { name: "Tide clock", kind: "card", dir: "_drafts" }), before = exported();
+  saveCard(u, rel, hash(u.read(rel)), { fields: { keys: [] }, body: "Unfinished." });
+  assert.deepEqual(exported(), before);
+  assert.deepEqual(lint(u.loadAll(), u.config()), []);
+  assert.equal(simulate("the tide clock", u.loadAll()).total, 0);
+  moveCard(u, rel, hash(u.read(rel)), "characters");
+  assert.match(build(u).errors[0]!.message, /no key/);
+});
+
+test("a published card can become a draft, then be published again with its id", () => {
+  importJson(u, uploaded());
+  const before = exported(), id = cardNamed("Odile Marsh").id, draft = "_drafts/odile-marsh.md";
+  moveCard(u, ODILE, hash(u.read(ODILE)), "_drafts");
+  const asked = build(u);
+  assert.equal(asked.json, undefined);
+  assert.deepEqual(asked.idErrors.map((p) => p.message.includes("Odile Marsh") && p.message.includes("draft")), [true]);
+  const without = JSON.parse(build(u, true).json!);
+  assert.deepEqual(without.map((e: any) => e.id), before.filter((e) => e.id !== id).map((e) => e.id));
+  assert.ok(build(u).json); // asked only once
+
+  const files = u.paths().length, r = importJson(u, without); // it is gone online: nothing to report
+  assert.deepEqual([r.errors, r.conflicts, r.trashed, r.messages, r.created], [[], [], [], [], 0]);
+  assert.equal(cardNamed("Odile Marsh").id, id);
+  const still = importJson(u, before); // it is still online: the draft stays a draft
+  assert.deepEqual([still.errors, still.conflicts, still.created, u.paths().length], [[], [], 0, files]);
+  assert.equal(cardNamed("Odile Marsh").rel, draft);
+
+  assert.equal(moveCard(u, draft, hash(u.read(draft)), "characters"), ODILE);
+  assert.deepEqual(exported(), before);
+});
+
+test("a card uploaded before it had an id, then turned into a draft, gets its id", () => {
+  const data = uploaded(), files = u.paths().length;
+  moveCard(u, ODILE, hash(u.read(ODILE)), "_drafts");
+  assert.equal(build(u).idErrors.length, 1);
+  const r = importJson(u, data);
+  assert.deepEqual([r.errors, r.conflicts, r.created, u.paths().length], [[], [], 0, files]);
+  assert.equal(cardNamed("Odile Marsh").id, data.find((e) => e.name === "Odile Marsh")!.id);
 });
 
 test("everything from JanitorAI survives an import, an edit and an export", () => {

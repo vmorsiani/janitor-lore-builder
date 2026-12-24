@@ -41,7 +41,9 @@ To start from an existing lorebook, create a world, then use **Import JSON**: pa
 
 The tree goes from the world to its areas, then to their places. The + next to an item adds something under it, and the arrow of an area closes it. Drag a card to another area to move it. An area without places can be dragged elsewhere too. `Ctrl+S` saves the open card. The checks and the simulator use your unsaved text.
 
-Files may change on disk while the editor is open: the page follows, and asks what to do if you were editing the same card. **Remove** asks what to do with the places of an area: remove them too, or move them to the inbox. Removed cards go to `.trash/` in the world's folder.
+**Drafts** are cards you are not ready to publish: they are never exported. Create one with the +, or drag a card there. To publish it, drag it to **Characters**, to the world or to an area, or change its **Folder**. A card keeps its id while it is a draft. If it was already on JanitorAI, your next export removes it from there: you are asked to confirm first. The inbox is only for sorting, its cards are exported like the others.
+
+Files may change on disk while the editor is open: the page follows, and asks what to do if you were editing the same card. **Remove** asks what to do with the places of an area: remove them too, or move them to the inbox. Removed cards go to the **Trash can**, at the bottom left, where you can restore them or empty it for good. On disk, it is `.trash/` in the world's folder, and it is never exported.
 
 **Copy JSON** builds the export and copies it, ready to paste in JanitorAI's `<>` view.
 
@@ -54,6 +56,8 @@ Files may change on disk while the editor is open: the page follows, and asks wh
         characters/*.md
         areas/<name>/_index.md              an area
         areas/<name>/poi/*.md               its places (POI)
+        _inbox/*.md                         imported, to be sorted
+        _drafts/*.md                        never exported
       dist/lorebook.json                    the generated export
       dist/ids.json                         the known ids
       dist/sync.json                        what was exchanged with JanitorAI, to merge online edits
@@ -102,8 +106,9 @@ If JanitorAI changed a known id, the import stops; `import --accept-ids` accepts
 You can upload the export, change entries on JanitorAI (scripts, for example), then import the JSON again: the cards are updated in place, wherever they are.
 
 - Only the fields changed online are updated. What you changed here in the meantime is kept.
-- If the same field changed on both sides, the editor shows both versions and asks. On the command line, use `--keep local` or `--keep online`. A text that you do not keep goes to `.trash/`.
+- If the same field changed on both sides, the editor shows both versions and asks. On the command line, use `--keep local` or `--keep online`. A text that you do not keep goes to the trash can.
 - `{{pois}}` and `{{areas}}` stay in place, unless the generated list itself was edited online: you are asked then too.
+- If an entry's card is in the trash can, you are asked whether to restore it (on the command line, `--skip-trashed` leaves it there).
 - Entries created online arrive in `world/_inbox`. `import` never deletes a card, it only reports the ones missing online.
 
 This relies on `dist/sync.json`. Without it, any difference is asked for, because nothing tells which side changed.

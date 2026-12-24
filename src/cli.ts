@@ -16,7 +16,7 @@ const HELP = `lore - manage a JanitorAI lorebook as files
   lore check  <world>                               consistency checks
   lore build  <world> [--accept-ids]                cards -> dist/lorebook.json
   lore sim    <world> "a message" | -f txt          which entries trigger?
-  lore import <world> export.json [--accept-ids] [--keep local|online]
+  lore import <world> export.json [--accept-ids] [--keep local|online] [--skip-trashed]
 
 <world> is the folder that contains world.yaml. The editor can create one.`;
 
@@ -40,6 +40,7 @@ function main(): number {
     options: {
       "accept-ids": { type: "boolean", default: false },
       keep: { type: "string" },
+      "skip-trashed": { type: "boolean", default: false },
       file: { type: "string", short: "f" },
       port: { type: "string", default: "4545" },
       "no-open": { type: "boolean", default: false },
@@ -104,7 +105,12 @@ function main(): number {
       catch (e) { throw e instanceof SyntaxError ? new LoreError(`${rest[0]}: invalid JSON (${e.message})`) : e; }
       const { keep } = values;
       if (keep !== undefined && keep !== "local" && keep !== "online") throw new LoreError("--keep must be local or online");
-      const r = importJson(open(dir), data, { acceptIds, keep });
+      const r = importJson(open(dir), data, { acceptIds, keep, skipTrashed: values["skip-trashed"] });
+      if (r.trashed.length) {
+        console.log(`These entries are in the trash can: ${r.trashed.map((t) => t.name).join(", ")}`);
+        console.log("Nothing was imported. Restore them in the editor, or leave them there with --skip-trashed.");
+        return 1;
+      }
       if (r.conflicts.length) {
         for (const c of r.conflicts) console.log(`${c.path}: ${c.field} changed on both sides${c.note ? `. ${c.note}` : ""}\n  local:  ${c.local}\n  online: ${c.online}`);
         console.log("\nNothing was imported. Choose with --keep local or --keep online, or one by one in the editor.");
