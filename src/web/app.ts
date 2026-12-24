@@ -250,9 +250,15 @@ const areaName = (area: string) => {
   return index ? nameOf(index) : area.split("/").at(-1)!;
 };
 
+/** The world as the tree shows it: its card's name, or else the one in its settings. */
+const worldLabel = () => {
+  const card = cardAt(WORLD);
+  return (card && nameOf(card).trim()) || state.name;
+};
+
 function folderLabel(dir: string): string {
   const area = dir.endsWith("/poi") && areaOf(dir);
-  return area ? areaName(area) : { characters: "Characters", areas: "World, as an area", _inbox: "Inbox, to be sorted" }[dir] ?? (dir || "world");
+  return area ? areaName(area) : { characters: "Characters", areas: `Areas of ${worldLabel()}`, _inbox: "Inbox, to be sorted" }[dir] ?? (dir || "world");
 }
 
 let dragged: string | undefined;
@@ -270,7 +276,6 @@ const closed = {
 
 /** Makes a card visible in the tree. */
 function reveal(path: string) {
-  if (areaOf(path)) closed.set(WORLD, false);
   if (isPoi(path) && areaOf(path)) closed.set(areaOf(path)!, false);
 }
 
@@ -286,7 +291,7 @@ function cardButton(card: CardView): HTMLElement {
     ondragstart: (e) => { dragged = card.path; e.dataTransfer!.effectAllowed = "move"; e.dataTransfer!.setData("text/plain", card.path); setTimeout(showTargets); },
     ondragend: () => { dragged = undefined; renderTree(); },
   },
-    h("span", { className: "label" }, nameOf(card)),
+    h("span", { className: "label" }, card.path === WORLD ? worldLabel() : nameOf(card)),
     drafts.has(card.path) && h("span", { className: "mark" }, "unsaved"),
     isPoi(card.path) && !bodyOf(card).trim() && h("span", { className: "mark", title: "Only a line in the area's list" }, "list only"),
     level && h("span", { className: `mark ${level}`, title: own.map((p) => p.message).join("\n") }, level === "error" ? "error" : String(own.length)));
@@ -365,9 +370,9 @@ function renderTree() {
       h("div", { className: "row-line" }, h("h3", {}, label),
         dir !== "" && dir !== "_inbox" && addButton(dir === "characters" ? "New character" : `New card in ${label}`, () => createNew("card", dir))),
       dir === "_inbox" && h("p", { className: "hint" },
-        "Drag each card to Characters, to the world to make it an area, or to an area to make it one of its places. Or open it and change its Folder."),
-      ...cards.map(cardButton),
-      !cards.length && h("div", { className: "empty" }, "No card yet")), dir)];
+        `Drag each card to Characters, to ${worldLabel()} to make it an area, or to an area to make it one of its places. Or open it and change its Folder.`),
+      h("div", { className: "children" }, ...cards.map(cardButton),
+        !cards.length && h("div", { className: "empty" }, "No card yet"))), dir)];
   };
 
   const area = (folder: string) => {
@@ -385,15 +390,12 @@ function renderTree() {
   const areaFolders = [...new Set([...state.folders, ...state.cards.map((c) => c.path)].map(areaOf).filter((a) => a !== undefined))]
     .sort((a, b) => compare(position(cardAt(`${a}/_index.md`), "rank"), position(cardAt(`${b}/_index.md`), "rank"))
       || areaName(a).localeCompare(areaName(b)));
-  const world = cardAt(WORLD), worldOpen = isOpen(WORLD);
+  const world = cardAt(WORLD);
   const worldGroup = h("div", { className: "group" },
-    h("h3", {}, "World"),
-    dropTarget(h("div", { className: "row-line" },
-      toggleButton(WORLD, "the world", worldOpen),
-      world ? cardButton(world) : missingButton("World", () => createNew("world")),
-      !worldOpen && h("span", { className: "mark" }, String(areaFolders.length)),
+    dropTarget(h("div", { className: "row-line heading" },
+      world ? cardButton(world) : missingButton(worldLabel(), () => createNew("world")),
       addButton("New area", () => createNew("area"))), AREAS),
-    worldOpen && h("div", { className: "children" }, ...areaFolders.flatMap(area),
+    h("div", { className: "children" }, ...areaFolders.flatMap(area),
       !areaFolders.length && h("div", { className: "empty" }, "No area yet, add one with +"),
       dropTarget(h("div", { className: "new-area" }, "Drop here to make it an area"), AREAS)));
 
@@ -702,7 +704,7 @@ async function importWorld() {
 async function createNew(kind: NewCard["kind"], dir?: string) {
   const title = kind === "world" ? "Describe the world" : kind === "area" ? (dir ? `Describe ${areaName(dir)}` : "New area")
     : dir === "characters" ? "New character" : dir!.endsWith("/poi") ? `New place in ${folderLabel(dir!)}` : `New card in ${folderLabel(dir!)}`;
-  const name = h("input", { required: true, autofocus: true, value: kind === "area" && dir ? areaName(dir) : "" });
+  const name = h("input", { required: true, autofocus: true, value: kind === "world" ? state.name : kind === "area" && dir ? areaName(dir) : "" });
   if (!await ask(title, "Create", field("Name", name))) return;
   const { path } = await api<{ path: string }>("create", { name: name.value, kind, dir } satisfies NewCard);
   openPath = path;

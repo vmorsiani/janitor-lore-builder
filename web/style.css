@@ -88,6 +88,7 @@ aside { border-left: 1px solid var(--line); display: flex; flex-direction: colum
 .mark.warning { color: var(--warning); }
 .row-line { display: flex; align-items: center; gap: 2px; }
 .row-line .card, .row-line h3 { flex: 1; min-width: 0; }
+.heading .card { font-size: 12px; font-weight: 600; color: var(--muted); }
 .icon { border: 0; background: none; width: 26px; padding: 4px 0; flex: none; text-align: center; color: var(--muted); }
 .icon:hover { background: var(--soft); color: var(--text); }
 .children { margin-left: 14px; padding-left: 6px; border-left: 1px solid var(--line); }
