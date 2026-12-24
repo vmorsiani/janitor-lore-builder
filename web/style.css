@@ -28,7 +28,7 @@ button:disabled { opacity: .5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button.remove { background: #c0312a; border-color: #c0312a; color: #fff; }
 button.remove:hover:not(:disabled) { background: #a32620; border-color: #a32620; }
-button.remove svg { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+button.remove svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 button.link { border: 0; background: none; padding: 0; text-align: left; white-space: normal; }
 button.link:hover { text-decoration: underline; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -99,8 +99,8 @@ aside { border-left: 1px solid var(--line); display: flex; flex-direction: colum
 .empty { color: var(--muted); padding: 4px 8px; }
 
 .form { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-.title { display: flex; align-items: flex-end; gap: 8px; }
-.title .field { flex: 1; }
+.card-tools { display: flex; justify-content: flex-end; margin-bottom: -10px; }
+.card-tools button { padding: 6px; }
 .title input { font-size: 18px; font-weight: 600; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field > span, .field > label, legend { color: var(--muted); font-size: 12px; }

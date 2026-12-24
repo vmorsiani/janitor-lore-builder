@@ -547,8 +547,9 @@ function renderEditor() {
   rendered = h("pre");
   $("editor").replaceChildren(h("div", { className: "form" },
     banner,
-    h("div", { className: "title" }, field("Name", textInput(card, "name", card.name)),
-      h("button", { className: "remove", onclick: () => void attempt(() => remove(card)) }, trashIcon(), "Remove")),
+    h("div", { className: "card-tools" },
+      h("button", { className: "remove", title: "Remove", ariaLabel: "Remove", onclick: () => void attempt(() => remove(card)) }, trashIcon())),
+    h("div", { className: "title" }, field("Name", textInput(card, "name", card.name))),
     h("div", { className: "row" },
       !world && field("Folder", folder, "wide"),
       field("Position in the lorebook", numberInput(card, "order", "last"))),
