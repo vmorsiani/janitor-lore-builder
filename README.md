@@ -9,7 +9,13 @@ Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown car
 
 This is an unofficial tool, not affiliated with JanitorAI.
 
-## Quick start
+## Download
+
+No installation needed: get the zip for your system from the [latest release](https://github.com/vmorsiani/janitor-lore-builder/releases/latest), extract it, and follow `START-HERE.txt`. In short: double-click `start.bat` (Windows) or `start.command` (Mac), and the editor opens in your browser.
+
+Windows and macOS warn about it the first time, because the zips are not signed. `START-HERE.txt` explains what to click. Your cards are kept in the `My lorebook` folder of your home folder, so updating the tool does not touch them.
+
+## Quick start for developers
 
 Requires Node.js 22 or later.
 
@@ -92,6 +98,13 @@ Tokens are estimated (4 characters = 1 token). The simulator imitates JanitorAI 
 TypeScript without a framework or a bundler. `src/core` holds the logic shared by the CLI (`src/cli.ts`) and the local server (`src/server.ts`); `src/web/app.ts` is the page.
 
     npm test
+
+`npm run package` builds the ready-to-run zips in `release/`. To publish a new version:
+
+    npm version minor        # or patch; updates package.json, commits and tags
+    git push --follow-tags
+
+GitHub Actions then builds the zips, starts them on Windows, macOS (Apple silicon) and Linux, and publishes the release if everything works.
 
 ## License
 

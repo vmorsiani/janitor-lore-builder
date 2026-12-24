@@ -1,0 +1,79 @@
+# Pushing a version tag builds the zips, tries each one on its system, then publishes a release.
+# Started by hand from the Actions tab, it does the same without publishing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Check that the tag matches package.json
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: npm ci
+      - run: npm test
+      - run: npm run package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zips
+          path: release/*.zip
+          compression-level: 0
+          retention-days: 7
+
+  try:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, zip: windows, start: start.bat }
+          - { os: macos-latest, zip: mac-apple-silicon, start: start.command }
+          - { os: ubuntu-latest, zip: linux, start: start.sh }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: zips
+      - name: Extract into a folder with a space in its name
+        run: mkdir "my apps" && unzip -q lore-builder-*-${{ matrix.zip }}.zip -d "my apps"
+      - name: Start it as a user would, and open the page
+        run: |
+          "./my apps/lore-builder/${{ matrix.start }}" --no-open > log.txt 2>&1 &
+          for i in $(seq 30); do
+            if curl -sf http://localhost:4545/api/state; then break; fi
+            sleep 1
+          done
+          cat log.txt
+          curl -sf http://localhost:4545/ | grep -q "Lore editor"
+          curl -sf http://localhost:4545/app.js > /dev/null
+          test -d ~/"My lorebook/world"
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [package, try]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: zips
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" *.zip --verify-tag --generate-notes

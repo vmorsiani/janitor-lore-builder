@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -34,7 +35,7 @@ function state(universe: Universe): State {
       invalid.push({ path, message: e.message });
     }
   }
-  return { universe: universe.name, maxTokens: universe.config().maxTokens, cards, invalid, folders: folders(universe) };
+  return { universe: universe.name, root: universe.root, maxTokens: universe.config().maxTokens, cards, invalid, folders: folders(universe) };
 }
 
 /** Checks and simulation, as if the open card's draft were saved. */
@@ -143,14 +144,45 @@ export function createLoreServer(universe: Universe) {
   return server;
 }
 
-export function serve(universe: Universe, port: number) {
+function openInBrowser(url: string) {
+  const [command, ...args] = process.platform === "win32" ? ["explorer.exe", url]
+    : process.platform === "darwin" ? ["open", url] : ["xdg-open", url];
+  // On failure the address is still printed in the window.
+  spawn(command!, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+}
+
+/** Whether the server already listening on this port is ours, editing the same universe. */
+async function alreadyServing(universe: Universe, port: number): Promise<boolean> {
+  try {
+    const res = await fetch(`http://localhost:${port}/api/state`, { signal: AbortSignal.timeout(1000) });
+    return ((await res.json()) as Partial<State>).root === universe.root;
+  } catch { return false; }
+}
+
+export interface ServeOptions {
+  openBrowser?: boolean;
+  /** When the port is taken, reuse our own server if it is there, or else try the next ports. */
+  tryNextPorts?: boolean;
+}
+
+export function serve(universe: Universe, port: number, options: ServeOptions = {}, attempts = 10) {
   const server = createLoreServer(universe);
-  server.on("error", (e: NodeJS.ErrnoException) => {
-    console.error(e.code === "EADDRINUSE" ? `Port ${port} is already in use, try --port ${port + 1}` : e.message);
-    process.exit(1);
+  const announce = (p: number) => {
+    const url = `http://localhost:${p}`;
+    console.log(`\n  Lore editor: ${url}\n  Your cards:  ${universe.root}\n`);
+    if (options.openBrowser) openInBrowser(url);
+  };
+  server.on("error", async (e: NodeJS.ErrnoException) => {
+    server.emit("close"); // stops watching the files
+    if (e.code !== "EADDRINUSE") { console.error(e.message); process.exit(1); }
+    if (options.tryNextPorts && await alreadyServing(universe, port)) {
+      announce(port);
+      console.log("The editor was already running.");
+    } else if (options.tryNextPorts && attempts > 1) serve(universe, port + 1, options, attempts - 1);
+    else { console.error(`Port ${port} is already in use, try --port ${port + 1}`); process.exit(1); }
   });
   server.listen(port, "127.0.0.1", () => {
-    const { port: actual } = server.address() as { port: number };
-    console.log(`Editing ${universe.root}\n\n  http://localhost:${actual}\n\nCtrl+C to stop.`);
+    announce((server.address() as { port: number }).port);
+    console.log("Keep this window open while you work. To stop, close it or press Ctrl+C.");
   });
 }

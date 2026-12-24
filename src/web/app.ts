@@ -13,7 +13,7 @@ const LOGIC_LABELS: Record<string, string> = {
   not_all: "not all are present",
 };
 
-let state: State = { universe: "", maxTokens: 300, cards: [], invalid: [], folders: [] };
+let state: State = { universe: "", root: "", maxTokens: 300, cards: [], invalid: [], folders: [] };
 let preview: Preview = { problems: [], hits: [], total: 0 };
 let openPath: string | undefined;
 const drafts = new Map<string, Draft>();
@@ -181,6 +181,7 @@ async function refresh(rebuild = true) {
   state = next;
   const after = cardAt(openPath);
   $("universe").textContent = state.universe;
+  $("universe").title = state.root;
   document.title = `${state.universe} · Lore editor`;
   renderTree();
   const openChanged = !after || before?.hash !== after?.hash || before?.path !== after?.path || formPath !== openPath;
@@ -341,7 +342,7 @@ function renderEditor() {
     actions = h("div");
     banner = h("div");
     $("editor").replaceChildren(banner, h("p", { className: "empty" },
-      state.cards.length ? "Pick a card on the left." : "This universe has no card yet. Create one with New."));
+      state.cards.length ? "Pick a card on the left." : "No card yet. Create one with New, or bring your lorebook from JanitorAI with Import JSON."));
     renderActions();
     return;
   }

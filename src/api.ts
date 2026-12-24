@@ -16,6 +16,8 @@ export interface CardView {
 
 export interface State {
   universe: string;
+  /** Full path of the universe folder. */
+  root: string;
   maxTokens: number;
   cards: CardView[];
   invalid: { path: string; message: string }[];

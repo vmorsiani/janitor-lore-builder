@@ -22,6 +22,7 @@
     "build": "tsc",
     "prepare": "tsc",
     "demo": "node lib/cli.js edit demo",
+    "package": "tsc && node scripts/package.mjs",
     "test": "tsc && node --test \"lib/test/*.test.js\""
   },
   "dependencies": {

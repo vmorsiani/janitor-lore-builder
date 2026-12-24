@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { LoreError } from "./core/card.js";
 import { build } from "./core/export.js";
@@ -12,6 +14,8 @@ import { serve } from "./server.js";
 
 const HELP = `lore - manage a JanitorAI lorebook as files
 
+  lore start  [<universe>] [--no-open]           open the editor in the browser, on "My lorebook"
+                                                 in your home folder unless another one is given
   lore edit   <universe> [--port 4545]           start the local web editor
   lore check  <universe>                         consistency checks
   lore build  <universe> [--accept-ids]          cards -> dist/lorebook.json
@@ -43,6 +47,7 @@ function main(): number {
       "accept-ids": { type: "boolean", default: false },
       file: { type: "string", short: "f" },
       port: { type: "string", default: "4545" },
+      "no-open": { type: "boolean", default: false },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -51,10 +56,16 @@ function main(): number {
   if (values.help || !command) { console.log(HELP); return 0; }
 
   switch (command) {
+    case "start":
     case "edit": {
       const port = Number(values.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new LoreError(`Invalid port: ${values.port}`);
-      serve(open(dir), port);
+      if (command === "edit") serve(open(dir), port);
+      else {
+        const universe = new Universe(dir ?? join(homedir(), "My lorebook"));
+        mkdirSync(universe.world, { recursive: true });
+        serve(universe, port, { openBrowser: !values["no-open"], tryNextPorts: true });
+      }
       return 0;
     }
     case "check": {
