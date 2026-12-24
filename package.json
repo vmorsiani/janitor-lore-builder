@@ -1,0 +1,33 @@
+{
+  "name": "lore-builder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Manage a JanitorAI lorebook as Markdown files, with a local web editor",
+  "type": "module",
+  "bin": {
+    "lore": "lib/cli.js"
+  },
+  "files": [
+    "lib",
+    "!lib/test",
+    "web",
+    "demo",
+    "!demo/dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "prepare": "tsc",
+    "demo": "node lib/cli.js edit demo",
+    "test": "tsc && node --test \"lib/test/*.test.js\""
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
+}

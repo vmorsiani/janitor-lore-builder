@@ -1,0 +1,94 @@
+# lore-builder
+
+Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown cards instead of one flat JSON file, with a local web editor.
+
+- One readable file per entry, sorted by characters and districts
+- An editor with a card tree, live checks and a simulator that shows which entries a message triggers
+- Import and export of the JanitorAI JSON, keeping entry ids
+- No database and no account: it reads and writes your files, and only listens on your own machine
+
+This is an unofficial tool, not affiliated with JanitorAI.
+
+## Quick start
+
+Requires Node.js 22 or later.
+
+    npm install          # also compiles the tool
+    npm run demo         # serves the demo universe on http://localhost:4545
+
+Then with your own universe:
+
+    npx lore edit   ~/my-universe                    # web editor
+    npx lore import ~/my-universe export.json        # JanitorAI JSON -> cards
+    npx lore check  ~/my-universe                    # consistency checks
+    npx lore build  ~/my-universe                    # cards -> dist/lorebook.json
+    npx lore sim    ~/my-universe "a message"        # which entries trigger, and why
+
+To start from an existing lorebook, create an empty folder and run `import`. The cards arrive in `world/_inbox/`; drag them to the right folder in the editor.
+
+## The editor
+
+Drag a card to another folder to move it. `Ctrl+S` saves the open card. The checks and the simulator use your unsaved text.
+
+Files may change on disk while the editor is open: the page follows, and asks what to do if you were editing the same card. Deleted cards go to `.trash/` in the universe folder.
+
+**Copy JSON** builds the export and copies it, ready to paste in JanitorAI's `<>` view.
+
+## A universe
+
+    my-universe/
+      lore.yaml                             settings of the checks (optional)
+      world/                                the cards, the only source
+        characters/*.md
+        districts/<name>/_index.md          the district
+        districts/<name>/poi/*.md           its places (POI)
+      dist/lorebook.json                    the generated export
+      dist/ids.json                         the known ids
+
+See [demo/](demo) for a complete example. Keep your universe outside this repository, or in the ignored `/world` folder.
+
+## Cards
+
+One Markdown file is one entry: a YAML header, then the text sent to the model.
+
+| Field | Role |
+|---|---|
+| `name`, `keys` | name and trigger words |
+| `summary` | POI: its line in the district's summary |
+| `rank` | POI: its position in that summary |
+| `order` | position in the lorebook (becomes `priority` and `insertion_order`); without it, last |
+| `secondary` + `logic` | secondary keys: `and_any`, `not_any`, `and_all`, `not_all` |
+| `tags` | implied by the folder, only needed when different |
+| `id` | assigned by JanitorAI and added by `import`; never write or change it |
+
+Other JanitorAI fields (`probability`, `constant`, `enabled`...) can be added as they are when they differ from the default.
+
+- In a district's `_index.md`, `{{pois}}` is replaced with the list of its POIs that have a `summary`.
+- A POI **without a text** is only a line in that list. **With a text and `keys`**, it is also an entry.
+
+## Ids
+
+JanitorAI recognizes an entry by its `id`. `import` and `build` therefore record the known ids in `dist/ids.json`.
+
+- `check` and `build` fail if an id was changed, erased or is gone.
+- `import` refuses a JSON with missing or duplicate ids, and stops if a local id was changed. Nothing is written in that case.
+- For an intended deletion: `lore build <universe> --accept-ids`, or accept it in the editor.
+
+A new card has no id, which does not block the build:
+
+1. Build, then upload the JSON to JanitorAI, which assigns the ids.
+2. Download the JSON again and import it: each id is linked to its card, by name and then by text.
+
+If the online text differs from a new card's, the card's text is kept and the other one goes to `world/_inbox/*.conflict.txt`. If JanitorAI changed a known id, the import stops; `import --accept-ids` accepts the new ones.
+
+`import` never deletes a card.
+
+## Limits
+
+Tokens are estimated (4 characters = 1 token). The simulator imitates JanitorAI without guaranteeing the same behavior: it ignores scan depth, `minMessages`, `probability` and the token budget.
+
+## Development
+
+TypeScript without a framework or a bundler. `src/core` holds the logic shared by the CLI (`src/cli.ts`) and the local server (`src/server.ts`); `src/web/app.ts` is the page.
+
+    npm test

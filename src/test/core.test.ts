@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { parseCard, formatCard } from "../core/card.js";
+import { ConflictError, createCard, moveCard, saveCard, trashCard } from "../core/edit.js";
+import { build } from "../core/export.js";
+import { importJson } from "../core/import.js";
+import { lint } from "../core/lint.js";
+import { closest } from "../core/similar.js";
+import { simulate } from "../core/sim.js";
+import { hash, Universe } from "../core/universe.js";
+
+const DEMO = fileURLToPath(new URL("../../demo", import.meta.url));
+const ODILE = "characters/odile-marsh.md";
+let dir: string, u: Universe;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "lore-test-"));
+  for (const f of ["world", "lore.yaml"]) cpSync(join(DEMO, f), join(dir, f), { recursive: true });
+  u = new Universe(dir);
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const exported = () => JSON.parse(build(u).json!) as Record<string, any>[];
+/** What JanitorAI does on upload: entries without an id get one. */
+const uploaded = (): Record<string, any>[] => exported().map((e, i) => ({ id: `id-${i + 1}`, ...e }));
+const replace = (rel: string, from: string, to: string) => {
+  const text = u.read(rel);
+  assert.ok(text.includes(from));
+  writeFileSync(u.file(rel), text.replace(from, to));
+};
+
+test("the demo has no error and no warning", () => {
+  assert.deepEqual(lint(u.loadAll(), u.config()), []);
+});
+
+test("import of an export into an empty universe, then build, gives the same JSON", () => {
+  const data = uploaded().map((e) => ({ ...e, probability: 80, keysecondary: ["yes", "12:30"], keysecondaryRaw: "yes, 12:30", selectiveLogic: 3 }));
+  const other = new Universe(join(dir, "other"));
+  assert.equal(importJson(other, data).created, data.length);
+  assert.deepEqual(JSON.parse(build(other).json!), data.map((e) => Object.fromEntries(Object.entries(e).sort(([a], [b]) => (a < b ? -1 : 1)))));
+});
+
+test("build expands {{pois}} in rank order and skips cards without a text", () => {
+  const entries = exported();
+  assert.equal(entries.length, 5);
+  assert.match(entries[2]!.content, /- The Drowned Bell: .*\n- Net loft: /);
+});
+
+test("import links new ids to their cards and keeps the local text", () => {
+  const data = uploaded();
+  data[0]!.content = "Changed online";
+  const r = importJson(u, data);
+  assert.deepEqual([r.errors, r.updated, r.created], [[], 5, 0]);
+  const card = parseCard(ODILE, u.read(ODILE));
+  assert.equal(card.id, "id-1");
+  assert.match(card.body, /^Odile Marsh, 61/);
+  assert.ok(existsSync(u.file("_inbox/odile-marsh.conflict.txt")));
+  assert.match(u.read("districts/harbor/_index.md"), /\{\{pois\}\}/);
+  assert.match(u.read("characters/bram-tillery.md"), /# "the last ferryman"/);
+});
+
+test("import rejects missing and duplicate ids without writing", () => {
+  const before = u.read(ODILE), data = uploaded();
+  delete data[0]!.id;
+  data[2]!.id = data[1]!.id;
+  assert.equal(importJson(u, data).errors.length, 2);
+  assert.equal(u.read(ODILE), before);
+});
+
+test("an id changed online stops the import unless accepted", () => {
+  importJson(u, uploaded());
+  const data = exported();
+  data[0]!.id = "new-id";
+  const refused = importJson(u, data);
+  assert.ok(refused.needsAcceptIds && refused.errors.length === 1);
+  assert.equal(importJson(u, data, true).errors.length, 0);
+  assert.equal(parseCard(ODILE, u.read(ODILE)).id, "new-id");
+});
+
+test("build stops when an id was changed, erased or is gone, unless accepted", () => {
+  importJson(u, uploaded());
+  replace(ODILE, "id: id-1", "id: other");
+  assert.match(build(u).idErrors[0]!.message, /replaced with other/);
+  replace(ODILE, "id: other\n", "");
+  assert.match(build(u).idErrors[0]!.message, /erased/);
+  rmSync(u.file(ODILE));
+  const r = build(u);
+  assert.match(r.idErrors[0]!.message, /gone/);
+  assert.equal(r.json, undefined);
+  assert.ok(build(u, true).json);
+});
+
+test("simulator: secondary keys, whole words, constant", () => {
+  const cards = u.loadAll();
+  const names = (text: string) => simulate(text, cards).hits.map((h) => [h.name, h.triggered]);
+  assert.deepEqual(names("I ask BRAM about the trip"), [["Bram Tillery", true]]);
+  assert.deepEqual(names("Bram tells a ghost story"), [["Bram Tillery", false]]);
+  assert.deepEqual(names("dinner"), []); // "inn" is only part of the word
+});
+
+test("checks report typos, generic and shared keys", () => {
+  replace(ODILE, "keys: [Odile, lighthouse keeper]", "keys: [Oddile, sea, quay]");
+  const messages = lint(u.loadAll(), u.config()).map((p) => p.message).join("\n");
+  assert.match(messages, /"Oddile", is it a typo/);
+  assert.match(messages, /very generic key "sea"/);
+  assert.match(messages, /key "quay" is shared/);
+  assert.equal(closest("harbro", ["arbor", "harbor"], 0.8), "harbor");
+});
+
+test("editing keeps the id, unknown order and comments; conflicts are refused", () => {
+  const rel = "characters/bram-tillery.md", before = u.read(rel);
+  saveCard(u, rel, hash(before), { fields: { keys: ["Bram", "no"], enabled: true } });
+  assert.equal(u.read(rel), before.replace("keys: [Bram, ferryman]", "keys: [Bram, 'no']"));
+  assert.throws(() => saveCard(u, rel, hash(before), { fields: {} }), ConflictError);
+  assert.throws(() => saveCard(u, rel, hash(u.read(rel)), { fields: { id: "x" } }), /cannot be edited/);
+});
+
+test("create, move and trash stay inside the universe", () => {
+  const rel = createCard(u, "Tide Clock", "districts/harbor/poi");
+  assert.equal(rel, "districts/harbor/poi/tide-clock.md");
+  const h = hash(u.read(rel));
+  assert.throws(() => moveCard(u, rel, h, "../outside"), /invalid path/);
+  assert.throws(() => createCard(u, "x", "characters/../../.."), /invalid path/);
+  const moved = moveCard(u, rel, h, "districts/cliff-top/poi");
+  assert.ok(!existsSync(u.file(rel)) && existsSync(u.file(moved)));
+  const trashed = trashCard(u, moved, h);
+  assert.ok(!existsSync(u.file(moved)) && readFileSync(trashed, "utf8").includes("Tide Clock"));
+});
+
+test("an unreadable card is reported and the others still load", () => {
+  writeFileSync(u.file("characters/broken.md"), "no header");
+  const { cards, invalid } = u.load();
+  assert.equal(cards.length, 8);
+  assert.equal(invalid[0]!.path, "characters/broken.md");
+  assert.throws(() => build(u), /broken\.md/);
+});
+
+test("Windows line endings and a BOM are accepted", () => {
+  const c = parseCard("a.md", "﻿---\r\nname: A\r\nkeys: [a]\r\n---\r\nText\r\n");
+  assert.equal(formatCard(c), "---\nname: A\nkeys: [a]\n---\nText\n");
+});

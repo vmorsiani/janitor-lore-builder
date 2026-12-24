@@ -1,0 +1,19 @@
+# Roadmap
+
+## Done
+- TypeScript core shared by the CLI and the web editor, with the universe folder passed as an argument.
+- Demo universe, also used by the tests.
+- Local web editor: card tree with drag and drop, card editor, live checks and simulator, JSON import and copy.
+
+## Next
+- Choose the repository name (ideas: `loretree`, `lorekeeper`, `lorebook-studio`) and a license.
+- Publish to npm, so that `npx` works without cloning.
+
+## Later
+- Relations between cards (character, place, faction).
+- Card generation and contradiction search through an LLM provider.
+
+## Assumptions about JanitorAI
+- Verified: an entry without an id gets one on upload, and existing ids are kept.
+- To verify: `selectiveLogic` 0 to 3 follows the SillyTavern convention (and_any, not_all, not_any, and_all).
+- To verify: `priority` and `insertion_order` follow the position in the list (n and n × 100).

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lore editor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1 id="universe"></h1>
+    <span id="connection" role="status"></span>
+    <button id="import">Import JSON…</button>
+    <button id="copy" class="primary">Copy JSON</button>
+    <input type="file" id="import-file" accept=".json,application/json" hidden>
+  </header>
+  <main>
+    <nav aria-label="Cards">
+      <div class="nav-tools">
+        <input type="search" id="filter" placeholder="Filter cards or keys" aria-label="Filter cards or keys">
+        <button id="new">New…</button>
+      </div>
+      <div id="tree"></div>
+    </nav>
+    <section id="editor" aria-label="Card"></section>
+    <aside>
+      <section aria-labelledby="sim-title">
+        <h2 id="sim-title">Simulator</h2>
+        <textarea id="sim-text" rows="4" placeholder="Type a chat message to see which entries trigger" aria-label="Chat message"></textarea>
+        <div id="sim"></div>
+      </section>
+      <section aria-labelledby="problems-title">
+        <h2 id="problems-title">Checks <span id="problem-count"></span></h2>
+        <div id="problems"></div>
+      </section>
+    </aside>
+  </main>
+  <dialog id="dialog"></dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

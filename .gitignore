@@ -1,0 +1,15 @@
+node_modules/
+lib/
+__pycache__/
+*.tgz
+.trash/
+demo/dist/
+
+# A private universe kept next to the tool, and personal notes
+/world/
+/dist/
+/lore.yaml
+/lorebook*.json
+/local/
+/lore.py
+/CLAUDE.md
