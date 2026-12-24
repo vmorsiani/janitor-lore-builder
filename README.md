@@ -73,8 +73,8 @@ Files may change on disk while the editor is open: the page follows, and asks wh
         _drafts/*.md                        exported as disabled
       dist/lorebook.json                    the generated export
       dist/ids.json                         the known ids
-      .backup/<date and time>/              the backups
       dist/sync.json                        what was exchanged with JanitorAI, to merge online edits
+      .backup/<date and time>/              the backups
 
 See [demo/](demo) for a complete example. Keep your own worlds outside this repository.
 
