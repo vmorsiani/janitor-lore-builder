@@ -2,7 +2,7 @@
 
 Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown cards instead of one flat JSON file, with a local web editor.
 
-- One readable file per entry, sorted by characters and districts
+- One readable file per entry, sorted by characters, areas and places
 - An editor with a card tree, live checks and a simulator that shows which entries a message triggers
 - Import and export of the JanitorAI JSON, keeping entry ids
 - No database and no account: it reads and writes your files, and only listens on your own machine
@@ -34,7 +34,7 @@ To start from an existing lorebook, create an empty folder and run `import`. The
 
 ## The editor
 
-Drag a card to another folder to move it. `Ctrl+S` saves the open card. The checks and the simulator use your unsaved text.
+The tree goes from the world to its areas, then to their places. The + next to an item adds something under it, and the arrow closes it. Drag a card to another area to move it. `Ctrl+S` saves the open card. The checks and the simulator use your unsaved text.
 
 Files may change on disk while the editor is open: the page follows, and asks what to do if you were editing the same card. Deleted cards go to `.trash/` in the universe folder.
 
@@ -45,8 +45,9 @@ Files may change on disk while the editor is open: the page follows, and asks wh
     my-universe/
       lore.yaml                             settings of the checks (optional)
       world/                                the cards, the only source
+        _index.md                           the world itself (optional)
         characters/*.md
-        districts/<name>/_index.md          the district
+        districts/<name>/_index.md          an area
         districts/<name>/poi/*.md           its places (POI)
       dist/lorebook.json                    the generated export
       dist/ids.json                         the known ids
@@ -60,8 +61,8 @@ One Markdown file is one entry: a YAML header, then the text sent to the model.
 | Field | Role |
 |---|---|
 | `name`, `keys` | name and trigger words |
-| `summary` | POI: its line in the district's summary |
-| `rank` | POI: its position in that summary |
+| `summary` | POI or area: its short description in the list of its area or world |
+| `rank` | POI or area: its position in that list |
 | `order` | position in the lorebook (becomes `priority` and `insertion_order`); without it, last |
 | `secondary` + `logic` | secondary keys: `and_any`, `not_any`, `and_all`, `not_all` |
 | `tags` | implied by the folder, only needed when different |
@@ -69,7 +70,8 @@ One Markdown file is one entry: a YAML header, then the text sent to the model.
 
 Other JanitorAI fields (`probability`, `constant`, `enabled`...) can be added as they are when they differ from the default.
 
-- In a district's `_index.md`, `{{pois}}` is replaced with the list of its POIs that have a `summary`.
+- In an area's `_index.md`, `{{pois}}` is replaced with the list of its POIs that have a `summary`.
+- In the world's `_index.md`, `{{areas}}` is replaced with the list of areas, with their `summary` if they have one.
 - A POI **without a text** is only a line in that list. **With a text and `keys`**, it is also an entry.
 
 ## Ids

@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Card, DEFAULTS, LOGIC, LoreError, type Meta, parseCard, sameValue, slug } from "./card.js";
+import { AREAS, Card, DEFAULTS, LOGIC, LoreError, type Meta, parseCard, POIS, sameValue, slug } from "./card.js";
 import { hash, type Universe } from "./universe.js";
 
 /** The card changed on disk since the editor read it. */
@@ -58,7 +58,7 @@ export function moveCard(universe: Universe, rel: string, expected: string, dir:
   const target = `${dir}/${rel.split("/").at(-1)}`;
   checkPath(target);
   if (target === rel) return rel;
-  if (rel.endsWith("_index.md")) throw new LoreError("a district's _index.md cannot be moved");
+  if (rel.split("/").at(-1) === "_index.md") throw new LoreError("an area or world card cannot be moved");
   if (existsSync(universe.file(target))) throw new LoreError(`${target} already exists`);
   mkdirSync(dirname(universe.file(target)), { recursive: true });
   renameSync(universe.file(rel), universe.file(target));
@@ -72,27 +72,41 @@ export function trashCard(universe: Universe, rel: string, expected: string): st
   const target = join(universe.root, ".trash", stamp, rel);
   mkdirSync(dirname(target), { recursive: true });
   renameSync(universe.file(rel), target);
+  // Without this, a deleted area would come back as an empty one.
+  const dir = dirname(universe.file(rel));
+  const empty = !readdirSync(dir, { recursive: true, withFileTypes: true }).some((f) => !f.isDirectory());
+  if (empty && /^districts\/[^/]+\/_index\.md$/.test(rel)) rmSync(dir, { recursive: true });
   return target;
 }
 
-/** Creates a card in `dir`, or a new district when `dir` is null. Returns its path. */
-export function createCard(universe: Universe, name: string, dir: string | null): string {
+export interface NewCard {
+  name: string;
+  kind: "world" | "area" | "card";
+  /** The folder of a card. For an area, only when its folder exists without an _index.md. */
+  dir?: string;
+}
+
+/** Creates a card and returns its path. */
+export function createCard(universe: Universe, { name, kind, dir }: NewCard): string {
   name = name.trim();
   if (!name) throw new LoreError("the name is empty");
-  const rel = dir === null ? `districts/${slug(name)}/_index.md` : `${dir}/${slug(name)}.md`;
+  const rel = kind === "world" ? "_index.md"
+    : kind === "area" ? `${dir ?? `districts/${slug(name)}`}/_index.md`
+    : `${dir}/${slug(name)}.md`;
   checkPath(rel);
   if (existsSync(universe.file(rel))) throw new LoreError(`${rel} already exists`);
+  const body = { world: `World: ${name}\n\n${AREAS}`, area: `Area: ${name}\n\n${POIS}`, card: "" }[kind];
   const isPoi = rel.split("/").at(-2) === "poi";
-  universe.save(new Card(rel, isPoi ? { name } : { name, keys: [name] }, dir === null ? `Location: ${name}\n\n{{pois}}` : ""));
+  universe.save(new Card(rel, isPoi ? { name } : { name, keys: [name] }, body));
   return rel;
 }
 
 /** The folders a card can be moved to. */
 export function folders(universe: Universe): string[] {
-  const districts = join(universe.world, "districts");
+  const areas = join(universe.world, "districts");
   const found = new Set(["characters"]);
-  if (existsSync(districts)) {
-    for (const d of readdirSync(districts, { withFileTypes: true })) {
+  if (existsSync(areas)) {
+    for (const d of readdirSync(areas, { withFileTypes: true })) {
       if (d.isDirectory()) found.add(`districts/${d.name}/poi`);
     }
   }

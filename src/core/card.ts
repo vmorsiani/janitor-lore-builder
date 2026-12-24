@@ -5,7 +5,9 @@ export type Meta = Record<string, unknown>;
 /** An error to show to the user as is, without a stack trace. */
 export class LoreError extends Error {}
 
+/** Placeholders for generated lists: the places of an area, the areas of the world. */
 export const POIS = "{{pois}}";
+export const AREAS = "{{areas}}";
 
 /** JanitorAI defaults: cards only store the values that differ. */
 export const DEFAULTS: Meta = {
@@ -60,12 +62,17 @@ export class Card {
   get constant() { return Boolean(this.meta.constant); }
 
   get isIndex() { return this.file === "_index.md"; }
+  /** The card of the world itself, at the root of world/. */
+  get isWorld() { return this.rel === "_index.md"; }
+  /** An area. Its folder is still named districts/, so that older universes keep working. */
+  get isArea() { return /^districts\/[^/]+\/_index\.md$/.test(this.rel); }
   get isPoi() { return this.parts.at(-2) === "poi"; }
-  /** Without a text, a POI is only a line in its district's summary. */
+  /** Without a text, a POI is only a line in its area's list. */
   get isEntry() { return this.body !== ""; }
 
   /** Tags implied by the folder. */
   get folderTags(): string[] {
+    if (this.isWorld) return ["world"];
     return { characters: ["character"], districts: ["location"] }[this.parts[0]!] ?? [];
   }
   get tags() { return "tags" in this.meta ? strings(this.meta.tags) : this.folderTags; }

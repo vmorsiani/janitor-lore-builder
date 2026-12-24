@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { Card, DEFAULTS, flat, LOGIC, LoreError, type Meta, POIS, sameValue, slug } from "./card.js";
-import { render } from "./export.js";
+import { Card, DEFAULTS, flat, LOGIC, LoreError, type Meta, sameValue, slug } from "./card.js";
+import { isGenerated, render } from "./export.js";
 import { idProblems } from "./ids.js";
 import { showProblem } from "./lint.js";
 import { type Universe, writeAtomic } from "./universe.js";
@@ -124,7 +124,7 @@ export function importJson(universe: Universe, raw: unknown, acceptIds = false):
     if (old) {
       if (!sameValue(list(e.tags), old.folderTags)) meta.tags = list(e.tags);
       for (const k of ["summary", "rank"]) if (k in old.meta) meta[k] = old.meta[k];
-      if (old.body.includes(POIS) || matched.has(e.id)) { // do not overwrite the local text
+      if (isGenerated(old) || matched.has(e.id)) { // do not overwrite the local text
         if (flat(body) !== flat(render(old, cards))) {
           const file = `_inbox/${slug(nameOf(e))}.conflict.txt`;
           writeAtomic(universe.file(file), body + "\n");

@@ -1,5 +1,5 @@
-import { type Card, DEFAULTS, FRIENDLY, POIS, tokens } from "./card.js";
-import { poisOf, render } from "./export.js";
+import { AREAS, type Card, DEFAULTS, FRIENDLY, POIS, tokens } from "./card.js";
+import { areasOf, poisOf, render } from "./export.js";
 import { closest } from "./similar.js";
 import type { Config } from "./universe.js";
 
@@ -18,9 +18,9 @@ export function lint(cards: Card[], config: Config): Problem[] {
     const warn = (message: string) => problems.push({ level: "warning", path: c.rel, message });
 
     for (const k of Object.keys(c.meta)) if (!KNOWN.has(k)) warn(`unknown field "${k}"`);
-    if (c.isPoi && !c.summary) warn("no summary, so it is missing from its district's summary");
+    if (c.isPoi && !c.summary) warn("no summary, so it is missing from its area's list");
     if (!c.isEntry) {
-      if (!c.isPoi) warn("empty card, skipped by build");
+      if (!c.isPoi && !(c.isArea && c.summary)) warn("empty card, skipped by build");
       continue;
     }
     if (c.id) {
@@ -52,13 +52,16 @@ export function lint(cards: Card[], config: Config): Problem[] {
     if (c.isIndex && poisOf(c, cards).length && !c.body.includes(POIS)) {
       warn(`there are POIs but ${POIS} is missing from the text`);
     }
+    if (c.isWorld && areasOf(cards).length && !c.body.includes(AREAS)) {
+      warn(`there are areas but ${AREAS} is missing from the text`);
+    }
   }
   for (const [k, rels] of keyOwners) {
     if (rels.length > 1) problems.push({ level: "warning", message: `key "${k}" is shared: ${rels.join(", ")}` });
   }
   const paths = new Set(cards.map((c) => c.rel));
-  for (const district of new Set(cards.filter((c) => c.isPoi).map((c) => c.dir.replace(/\/?poi$/, "")))) {
-    if (!paths.has(`${district}/_index.md`)) problems.push({ level: "warning", message: `${district}: district without _index.md` });
+  for (const area of new Set(cards.filter((c) => c.isPoi).map((c) => c.dir.replace(/\/?poi$/, "")))) {
+    if (!paths.has(`${area}/_index.md`)) problems.push({ level: "warning", message: `${area}: area without _index.md` });
   }
   return problems;
 }

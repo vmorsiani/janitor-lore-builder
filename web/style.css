@@ -53,6 +53,12 @@ aside { border-left: 1px solid var(--line); display: flex; flex-direction: colum
 .mark { font-size: 11px; font-weight: 400; color: var(--muted); }
 .mark.error { color: var(--error); }
 .mark.warning { color: var(--warning); }
+.row-line { display: flex; align-items: center; gap: 2px; }
+.row-line .card, .row-line h3 { flex: 1; min-width: 0; }
+.icon { border: 0; background: none; width: 26px; padding: 4px 0; flex: none; text-align: center; color: var(--muted); }
+.icon:hover { background: var(--soft); color: var(--text); }
+.children { margin-left: 14px; padding-left: 6px; border-left: 1px solid var(--line); }
+.children .group { margin-bottom: 0; padding: 1px; }
 .empty { color: var(--muted); padding: 4px 8px; }
 
 .form { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }

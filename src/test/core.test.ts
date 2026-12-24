@@ -46,15 +46,43 @@ test("import of an export into an empty universe, then build, gives the same JSO
 
 test("build expands {{pois}} in rank order and skips cards without a text", () => {
   const entries = exported();
-  assert.equal(entries.length, 5);
+  assert.equal(entries.length, 6);
   assert.match(entries[2]!.content, /- The Drowned Bell: .*\n- Net loft: /);
+});
+
+test("the world card lists its areas, has the world tag and survives an import", () => {
+  const world = exported()[5]!;
+  assert.deepEqual([world.name, world.tags], ["Saltmere", ["world"]]);
+  assert.match(world.content, /Areas:\n- Harbor district: Crescent .*\n- Cliff-top district: Windswept/);
+  importJson(u, uploaded());
+  assert.equal(importJson(u, exported()).messages.length, 0);
+  assert.match(u.read("_index.md"), /\{\{areas\}\}/);
+  assert.doesNotMatch(u.read("_index.md"), /tags/);
+});
+
+test("a universe without a world card has the same export as before", () => {
+  const before = exported();
+  rmSync(u.file("_index.md"));
+  assert.deepEqual(exported(), before.slice(0, 5));
+});
+
+test("areas: create, list by name without a summary, delete", () => {
+  const rel = createCard(u, { name: "Salt Flats", kind: "area" });
+  assert.equal(rel, "districts/salt-flats/_index.md");
+  assert.match(exported().find((e) => e.name === "Saltmere")!.content, /\n- Salt Flats$/);
+  assert.throws(() => createCard(u, { name: "Again", kind: "world" }), /already exists/);
+  assert.throws(() => moveCard(u, rel, hash(u.read(rel)), "characters"), /cannot be moved/);
+  trashCard(u, rel, hash(u.read(rel)));
+  assert.ok(!existsSync(u.file("districts/salt-flats")));
+  trashCard(u, "districts/harbor/_index.md", hash(u.read("districts/harbor/_index.md")));
+  assert.ok(existsSync(u.file("districts/harbor/poi/net-loft.md")));
 });
 
 test("import links new ids to their cards and keeps the local text", () => {
   const data = uploaded();
   data[0]!.content = "Changed online";
   const r = importJson(u, data);
-  assert.deepEqual([r.errors, r.updated, r.created], [[], 5, 0]);
+  assert.deepEqual([r.errors, r.updated, r.created], [[], 6, 0]);
   const card = parseCard(ODILE, u.read(ODILE));
   assert.equal(card.id, "id-1");
   assert.match(card.body, /^Odile Marsh, 61/);
@@ -120,11 +148,11 @@ test("editing keeps the id, unknown order and comments; conflicts are refused", 
 });
 
 test("create, move and trash stay inside the universe", () => {
-  const rel = createCard(u, "Tide Clock", "districts/harbor/poi");
+  const rel = createCard(u, { name: "Tide Clock", kind: "card", dir: "districts/harbor/poi" });
   assert.equal(rel, "districts/harbor/poi/tide-clock.md");
   const h = hash(u.read(rel));
   assert.throws(() => moveCard(u, rel, h, "../outside"), /invalid path/);
-  assert.throws(() => createCard(u, "x", "characters/../../.."), /invalid path/);
+  assert.throws(() => createCard(u, { name: "x", kind: "card", dir: "characters/../../.." }), /invalid path/);
   const moved = moveCard(u, rel, h, "districts/cliff-top/poi");
   assert.ok(!existsSync(u.file(rel)) && existsSync(u.file(moved)));
   const trashed = trashCard(u, moved, h);
@@ -134,7 +162,7 @@ test("create, move and trash stay inside the universe", () => {
 test("an unreadable card is reported and the others still load", () => {
   writeFileSync(u.file("characters/broken.md"), "no header");
   const { cards, invalid } = u.load();
-  assert.equal(cards.length, 8);
+  assert.equal(cards.length, 9);
   assert.equal(invalid[0]!.path, "characters/broken.md");
   assert.throws(() => build(u), /broken\.md/);
 });

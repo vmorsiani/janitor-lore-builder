@@ -1,20 +1,29 @@
-import { type Card, compare, DEFAULTS, LOGIC, LoreError, type Meta, POIS, tokens } from "./card.js";
+import { AREAS, type Card, compare, DEFAULTS, LOGIC, LoreError, type Meta, POIS, tokens } from "./card.js";
 import { lint, type Problem } from "./lint.js";
 import { idProblems } from "./ids.js";
 import { type Universe, writeAtomic } from "./universe.js";
 
-/** Enabled POIs of the district whose _index.md is `index`, in summary order. */
+const byRank = (a: Card, b: Card) => a.rank - b.rank || compare(a.name, b.name);
+
+/** Enabled POIs of the area whose _index.md is `index`, in list order. */
 export function poisOf(index: Card, cards: Card[]): Card[] {
   const dir = index.dir ? `${index.dir}/poi` : "poi";
-  return cards.filter((c) => c.dir === dir && c.enabled)
-    .sort((a, b) => a.rank - b.rank || compare(a.name, b.name));
+  return cards.filter((c) => c.dir === dir && c.enabled).sort(byRank);
 }
 
-/** The text sent to the model: {{pois}} is replaced with the list of POIs. */
+/** Enabled areas, in list order. */
+export const areasOf = (cards: Card[]) => cards.filter((c) => c.isArea && c.enabled).sort(byRank);
+
+/** Whether part of the text is generated, so that an exported text must not replace it. */
+export const isGenerated = (card: Card) => card.body.includes(POIS) || (card.isWorld && card.body.includes(AREAS));
+
+/** The text sent to the model, with {{pois}} and, in the world card, {{areas}} replaced with their list. */
 export function render(card: Card, cards: Card[]): string {
-  if (!card.body.includes(POIS)) return card.body;
-  const lines = poisOf(card, cards).filter((p) => p.summary).map((p) => `- ${p.name}: ${p.summary}`);
-  return card.body.replaceAll(POIS, () => lines.join("\n"));
+  if (!isGenerated(card)) return card.body;
+  const pois = () => poisOf(card, cards).filter((p) => p.summary).map((p) => `- ${p.name}: ${p.summary}`).join("\n");
+  const areas = () => areasOf(cards).map((a) => (a.summary ? `- ${a.name}: ${a.summary}` : `- ${a.name}`)).join("\n");
+  const body = card.body.replaceAll(POIS, pois);
+  return card.isWorld ? body.replaceAll(AREAS, areas) : body;
 }
 
 /** The lorebook entries, in export order. */

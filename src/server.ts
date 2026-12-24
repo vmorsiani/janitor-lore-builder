@@ -98,7 +98,7 @@ export function createLoreServer(universe: Universe) {
     "/api/save": (b) => { saveCard(universe, b.path, b.hash, b.edit); return {}; },
     "/api/move": (b) => ({ path: moveCard(universe, b.path, b.hash, b.dir) }),
     "/api/trash": (b) => ({ trashedTo: trashCard(universe, b.path, b.hash) }),
-    "/api/create": (b) => ({ path: createCard(universe, b.name, b.dir) }),
+    "/api/create": (b) => ({ path: createCard(universe, b) }),
     "/api/build": (b) => build(universe, b.acceptIds === true),
     "/api/import": (b) => importJson(universe, b.data, b.acceptIds === true),
   };
