@@ -5,21 +5,22 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { build } from "../core/export.js";
 import { Universe } from "../core/universe.js";
-import { createWorld, folderName, listFolder, openWorld, RecentWorlds, saveSettings } from "../core/worlds.js";
+import { folderName } from "../core/names.js";
+import { createWorld, listFolder, openWorld, RecentWorlds, saveSettings } from "../core/worlds.js";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lore-worlds-")); });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 test("a new world has its settings and its world card, and can be exported at once", () => {
-  const u = createWorld(" Isle: of \"Glass\" ", join(dir, "new folder"));
-  assert.equal(u.root, join(dir, "new folder", "Isle of Glass"));
+  const u = createWorld(" Isle: of \"Glass\" ", join(dir, "new folder", "glass"));
+  assert.equal(u.root, join(dir, "new folder", "glass"));
   assert.equal(u.name, 'Isle: of "Glass"');
   assert.deepEqual(u.load().cards.map((c) => [c.rel, c.name]), [["_index.md", 'Isle: of "Glass"']]);
   assert.equal(build(u).count, 1);
-  assert.throws(() => createWorld("Isle of Glass", join(dir, "new folder")), /already exists/);
+  assert.throws(() => createWorld("Other", join(dir, "new folder")), /already exists/);
   assert.throws(() => createWorld("x", "relative/path"), /full path/);
-  assert.throws(() => createWorld("...", dir), /a name/);
+  assert.throws(() => createWorld(" ", join(dir, "x")), /a name/);
 });
 
 test("folder names are valid on every system", () => {
@@ -38,7 +39,7 @@ test("opening needs a world.yaml, which can be added to a folder of cards", () =
 });
 
 test("the folder list marks worlds and hides hidden folders", () => {
-  createWorld("Zed", dir);
+  createWorld("Zed", join(dir, "Zed"));
   mkdirSync(join(dir, "plain"));
   mkdirSync(join(dir, ".hidden"));
   const list = listFolder(dir);
@@ -48,7 +49,7 @@ test("the folder list marks worlds and hides hidden folders", () => {
 });
 
 test("settings are saved with their comments", () => {
-  const u = createWorld("A", dir);
+  const u = createWorld("A", join(dir, "A"));
   saveSettings(u, { name: "B", maxTokens: 200, genericKeys: ["sea", "no"] });
   const { name, maxTokens, genericKeys } = u.config();
   assert.deepEqual([name, maxTokens, [...genericKeys]], ["B", 200, ["sea", "no"]]);
@@ -59,7 +60,7 @@ test("settings are saved with their comments", () => {
 test("recent worlds: latest first, without the ones that are gone", () => {
   const recent = new RecentWorlds(join(dir, "recent.json"));
   assert.deepEqual(recent.list(), []);
-  const a = createWorld("A", dir), b = createWorld("B", dir);
+  const a = createWorld("A", join(dir, "A")), b = createWorld("B", join(dir, "B"));
   for (const u of [a, b, a]) recent.add(u.root);
   assert.deepEqual(recent.list().map((w) => w.name), ["A", "B"]);
   rmSync(a.root, { recursive: true });

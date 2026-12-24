@@ -23,25 +23,18 @@ max_tokens: 300
 generic_keys: []
 `;
 
-/** The world's name as a folder name accepted by Windows, macOS and Linux. */
-export function folderName(name: string): string {
-  const clean = name.replace(/[<>:"/\\|?*\x00-\x1F]/g, " ").replace(/\s+/g, " ").replace(/^[. ]+|[. ]+$/g, "");
-  return /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(clean) ? `${clean}_` : clean;
-}
-
 function checkFolder(path: unknown): string {
   if (typeof path !== "string" || !isAbsolute(path.trim())) throw new LoreError("Give the full path of a folder.");
   return path.trim();
 }
 
-/** Creates a world in its own new folder inside `parent`, with its settings and its world card. */
-export function createWorld(name: string, parent: string): Universe {
+/** Creates a world in `folder`, which must be new or empty, with its settings and its world card. */
+export function createWorld(name: string, folder: string): Universe {
   name = String(name ?? "").trim();
-  const folder = folderName(name);
-  if (!folder) throw new LoreError("Give the world a name.");
-  const universe = new Universe(join(checkFolder(parent), folder));
+  if (!name) throw new LoreError("Give the world a name.");
+  const universe = new Universe(checkFolder(folder));
   if (existsSync(universe.root) && (!statSync(universe.root).isDirectory() || readdirSync(universe.root).length)) {
-    throw new LoreError(`${universe.root} already exists. Choose another name or folder.`);
+    throw new LoreError(`${universe.root} already exists and is not empty. Choose another name, or add a new folder at the end.`);
   }
   mkdirSync(universe.world, { recursive: true });
   createCard(universe, { name, kind: "world" });
@@ -145,4 +138,4 @@ export class RecentWorlds {
   }
 }
 
-export const defaultFolder = () => join(homedir(), "Lore worlds");
+export const defaultFolder = () => join(homedir(), "world-builder");

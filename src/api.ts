@@ -13,7 +13,7 @@ export interface Home {
   app: "lore-builder";
   version: string;
   recent: WorldInfo[];
-  /** Where new worlds go unless the user chooses another folder. */
+  /** Where the folders of new worlds go unless the user chooses another folder. */
   defaultFolder: string;
   separator: string;
 }

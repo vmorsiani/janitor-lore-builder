@@ -4,6 +4,7 @@ import { diffWords, type Piece } from "../core/diff.js";
 import type { NewCard } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
+import { folderName } from "../core/names.js";
 import type { FolderList, Opened, WorldInfo } from "../core/worlds.js";
 
 /** Unsaved changes to a card, on top of the file version identified by `hash`. */
@@ -663,24 +664,23 @@ async function askUntilDone(title: string, confirm: string, content: Child[], ac
 
 /**
  * Browses the folders of the computer, since a web page cannot get a real path from the system's own dialog.
- * With `worlds`, clicking a world selects it. Otherwise, the folder being shown is the choice.
+ * With `worlds`, clicking a world chooses it. Otherwise, going to a folder chooses it.
  */
-function folderPicker(input: HTMLInputElement, worlds: boolean) {
+function folderPicker(worlds: boolean, choose: (path: string) => void) {
   const list = h("div", { className: "list" }), here = h("div", { className: "path" });
-  const choose = (path: string) => { input.value = path; input.dispatchEvent(new Event("input")); };
   const show = async (path?: string) => {
     const folder = await api<FolderList>("folder", { path });
     here.textContent = folder.path || "This computer";
-    if (!worlds) choose(folder.path);
+    const go = (to: string) => void attempt(async () => { const shown = await show(to); if (!worlds) choose(shown); });
     const parent = folder.parent;
     list.replaceChildren(
-      ...(parent === null ? [] : [h("button", { type: "button", className: "folder", onclick: () => void attempt(() => show(parent)) }, "↑ Parent folder")]),
+      ...(parent === null ? [] : [h("button", { type: "button", className: "folder", onclick: () => go(parent) }, "↑ Parent folder")]),
       ...folder.folders.map((f) => {
         const selectable = worlds && f.kind !== "folder";
         const button = h("button", {
           type: "button", className: "folder", title: f.path,
           onclick: () => {
-            if (!selectable) return void attempt(() => show(f.path));
+            if (!selectable) return go(f.path);
             choose(f.path);
             for (const b of list.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === button));
           },
@@ -691,6 +691,7 @@ function folderPicker(input: HTMLInputElement, worlds: boolean) {
       }),
       !folder.folders.length ? h("div", { className: "empty" }, "No folder here") : "");
     list.scrollTop = 0;
+    return folder.path;
   };
   return { element: h("div", { className: "picker" }, here, list), show };
 }
@@ -698,14 +699,22 @@ function folderPicker(input: HTMLInputElement, worlds: boolean) {
 async function newWorld() {
   const home = await api<Home>("home");
   const name = h("input", { required: true, autofocus: true });
-  const folder = h("input", { required: true, value: home.defaultFolder });
-  const picker = folderPicker(folder, false);
-  picker.element.hidden = true;
-  const result = h("div", { className: "path" });
-  const showResult = () => {
-    result.textContent = name.value.trim() ? `Creates the folder ${folder.value.replace(/[\\/]+$/, "")}${home.separator}${name.value.trim()}` : "";
+  // The end of the path follows the name, until the user writes another one.
+  let parent = home.defaultFolder, follows = true;
+  const folder = h("input", { required: true });
+  const suggest = () => {
+    if (follows) folder.value = parent && parent.replace(/[\\/]+$/, "") + home.separator + folderName(name.value);
+    folder.scrollLeft = folder.scrollWidth; // a long path would hide its end
   };
-  name.oninput = folder.oninput = showResult;
+  suggest();
+  name.oninput = suggest;
+  folder.oninput = () => {
+    const end = folder.value.lastIndexOf(home.separator) + 1;
+    follows = end > 0 && folder.value.slice(end) === folderName(name.value);
+    if (follows) parent = folder.value.slice(0, end);
+  };
+  const picker = folderPicker(false, (path) => { parent = path; follows = true; suggest(); });
+  picker.element.hidden = true;
   const browse = h("button", { type: "button", onclick: () => void attempt(async () => {
     picker.element.hidden = !picker.element.hidden;
     if (!picker.element.hidden) await picker.show(folder.value);
@@ -713,14 +722,14 @@ async function newWorld() {
   await askUntilDone("Create new world", "Create", [
     field("World name", name),
     h("div", { className: "field" }, h("span", {}, "Target folder"), h("div", { className: "with-button" }, folder, browse)),
-    picker.element, result,
+    picker.element,
   ], async () => openInPage((await api<{ root: string }>("world/create", { name: name.value, folder: folder.value })).root));
 }
 
 async function openWorld() {
   const home = await api<Home>("home");
   const folder = h("input", { required: true, placeholder: "Select a world below, or paste the path of its folder" });
-  const picker = folderPicker(folder, true);
+  const picker = folderPicker(true, (path) => { folder.value = path; });
   const last = home.recent[0]?.root;
   await picker.show(last ? last.slice(0, last.lastIndexOf(home.separator)) || home.separator : home.defaultFolder);
   await askUntilDone("Open existing world", "Open", [field("World folder", folder), picker.element], async () => {

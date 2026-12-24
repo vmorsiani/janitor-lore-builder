@@ -67,9 +67,9 @@ jobs:
           cat log.txt
           curl -sf http://localhost:4545/ | grep -q "Lore Builder"
           curl -sf http://localhost:4545/app.js > /dev/null
-          folder=$(curl -sf http://localhost:4545/api/home | jq .defaultFolder)
+          folder=$(curl -sf http://localhost:4545/api/home | jq '.defaultFolder + .separator + "Try me"')
           curl -sf http://localhost:4545/api/world/create -H "Content-Type: application/json" -d "{\"name\": \"Try me\", \"folder\": $folder}"
-          test -f ~/"Lore worlds/Try me/world.yaml"
+          test -f ~/"world-builder/Try me/world.yaml"
 
   publish:
     if: github.ref_type == 'tag'
