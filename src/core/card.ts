@@ -1,4 +1,5 @@
 import { Document, isCollection, isMap, isScalar, parseDocument, type Tags, visit } from "yaml";
+import { sectionIn } from "./sections.js";
 
 export type Meta = Record<string, unknown>;
 
@@ -85,7 +86,8 @@ export class Card {
   /** Tags implied by the folder. */
   get folderTags(): string[] {
     if (this.isWorld) return ["world"];
-    return { characters: ["character"], areas: ["location"] }[this.parts[0]!] ?? [];
+    const section = this.dir && sectionIn(this.parts[0]!);
+    return section ? [section.tag] : [];
   }
   get tags() { return "tags" in this.meta ? strings(this.meta.tags) : this.folderTags; }
 }

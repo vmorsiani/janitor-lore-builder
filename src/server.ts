@@ -5,7 +5,7 @@ import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CardView, type Home, type Preview, type PreviewRequest, type State, WORLD_HEADER } from "./api.js";
 import { type Card, LoreError, parseCard, tokens } from "./core/card.js";
-import { addMissingLists, applyEdit, ConflictError, createCard, folders, moveCard, removeCard, saveCard } from "./core/edit.js";
+import { addMissingLists, addSection, applyEdit, ConflictError, createCard, folders, moveCard, removeCard, removeSection, saveCard } from "./core/edit.js";
 import { build, ordered, render } from "./core/export.js";
 import { idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
@@ -23,6 +23,7 @@ const STATIC: Record<string, [file: string, type: string]> = {
   "/app.js": [join(LIB, "web", "app.js"), "text/javascript"],
   // imported by app.js
   "/core/diff.js": [join(LIB, "core", "diff.js"), "text/javascript"],
+  "/core/sections.js": [join(LIB, "core", "sections.js"), "text/javascript"],
   "/core/names.js": [join(LIB, "core", "names.js"), "text/javascript"],
 };
 const { version } = JSON.parse(readFileSync(join(LIB, "..", "package.json"), "utf8")) as { version: string };
@@ -67,7 +68,7 @@ function preview(universe: Universe, { text, path, edit }: PreviewRequest): Prev
 
 /** Changes whenever a file the page depends on is added, removed or modified. */
 function signature(universe: Universe): string {
-  const files = [...universe.paths().map((p) => universe.file(p)), universe.settings, universe.ids, universe.out, universe.trash];
+  const files = [...universe.paths().map((p) => universe.file(p)), universe.settings, universe.ids, universe.out, universe.trash, universe.world];
   return files.map((f) => {
     const s = statSync(f, { throwIfNoEntry: false });
     return s ? `${f}:${s.mtimeMs}:${s.size}` : f;
@@ -124,11 +125,13 @@ export function createLoreServer(recent = new RecentWorlds()) {
   };
   const worldActions: Record<string, (universe: Universe, b: any) => unknown> = {
     "/api/preview": preview,
-    "/api/save": (u, b) => { saveCard(u, b.path, b.hash, b.edit); return {}; },
+    "/api/save": (u, b) => ({ path: saveCard(u, b.path, b.hash, b.edit) }),
     "/api/move": (u, b) => ({ path: moveCard(u, b.path, b.hash, b.dir) }),
     "/api/remove": (u, b) => removeCard(u, b.path, b.hash, b.placesTo),
     "/api/restore": (u, b) => ({ path: restoreCard(u, b.file) }),
     "/api/empty-trash": (u) => { emptyTrash(u); return {}; },
+    "/api/section/add": (u, b) => { addSection(u, b.dir); return {}; },
+    "/api/section/remove": (u, b) => { removeSection(u, b.dir); return {}; },
     "/api/create": (u, b) => ({ path: createCard(u, b) }),
     "/api/build": (u, b) => build(u, b.acceptIds === true),
     "/api/import": (u, b) => importJson(u, b.data, { acceptIds: b.acceptIds === true, keep: b.keep, skipTrashed: b.skipTrashed === true }),

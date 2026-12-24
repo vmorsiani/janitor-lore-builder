@@ -2,7 +2,7 @@
 
 Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown cards instead of one flat JSON file, with a local web editor.
 
-- One readable file per entry, sorted by characters, areas and places
+- One readable file per entry, sorted by type: characters, areas and their places, items, factions...
 - An editor with a card tree, live checks and a simulator that shows which entries a message triggers
 - Import and export of the JanitorAI JSON, keeping entry ids
 - No database and no account: it reads and writes your files, and only listens on your own machine
@@ -37,11 +37,11 @@ The same tool from the command line:
 
 The first time, choose **Create new world** or **Open existing world**. Later, the last world opens by itself. The menu under the world's name, at the top left, has everything else: new and recent worlds, a full check, the settings, import and copy.
 
-To start from an existing lorebook, create a world, then use **Import JSON**: paste the JSON from JanitorAI's `<>` view, or load a file. The cards arrive in the inbox, at the bottom of the tree. Drag each one to **Characters**, to the world (it becomes an area) or to an area (it becomes one of its places). The **Folder** field of a card does the same. Do the areas first. Texts and ids are not changed, except that an area gets an automatic list of its places at the end, `{{pois}}`, as soon as it has one. If its text already listed them by hand, remove that part.
+To start from an existing lorebook, create a world, then use **Import JSON**: paste the JSON from JanitorAI's `<>` view, or load a file. Each card goes to the section of its tag. Locations and cards without a tag arrive in the inbox, at the bottom of the tree, because the tool cannot tell an area from a place. Drag each one to **Locations** (it becomes an area), to an area (it becomes one of its places) or to another section. The **Folder** field of a card does the same. Do the areas first. Texts and ids are not changed, except that an area gets an automatic list of its places at the end, `{{pois}}`, as soon as it has one. If its text already listed them by hand, remove that part.
 
-The tree goes from the world to its areas, then to their places. The + next to an item adds something under it, and the arrow of an area closes it. Drag a card to another area to move it. An area without places can be dragged elsewhere too. `Ctrl+S` saves the open card. The checks and the simulator use your unsaved text.
+The tree goes from the world to its sections, one for each type of card. **Characters** and **Locations** are always there, and Locations has the areas, then their places. The + of the world adds another section, such as Items or Factions, and an import adds the ones it needs. An empty section can be removed. The other + buttons add a card, and the arrow of an area closes it. Drag a card to another area to move it. An area without places can be dragged elsewhere too. `Ctrl+S` saves the open card. The checks and the simulator use your unsaved text.
 
-**Drafts** are cards you are not ready to publish. They are exported with `enabled: false`, so nothing is missing from the JSON but they never trigger. Create one with the +, or drag a card there. To publish it, drag it to **Characters**, to the world or to an area, change its **Folder**, or turn it on, which sends it to the inbox. It is always enabled once it leaves the drafts. If a draft was enabled on JanitorAI, the next import asks whether to publish it. The inbox is only for sorting, its cards are exported like the others.
+**Drafts** are cards you are not ready to publish. They are exported with `enabled: false`, so nothing is missing from the JSON but they never trigger. Create one with the +, or drag a card there. To publish it, drag it to a section or to an area, change its **Folder**, or turn it on, which sends it to the inbox. It is always enabled once it leaves the drafts. If a draft was enabled on JanitorAI, the next import asks whether to publish it. The inbox is only for sorting, its cards are exported like the others.
 
 The **Enabled** switch of a card turns it off without moving it, to try things out: it is greyed out, exported with `enabled: false`, and leaves the list of its area or world. An area that is off turns off its places too, but they keep their own switch: when the area comes back on, the places you had turned off yourself stay off. If a card was turned on or off on JanitorAI, the next import does the same here, or asks if you had also changed it.
 
@@ -56,6 +56,7 @@ Files may change on disk while the editor is open: the page follows, and asks wh
       world/                                the cards, the only source
         _index.md                           the world itself (optional)
         characters/*.md
+        items/*.md, factions/*.md...        the other sections
         areas/<name>/_index.md              an area
         areas/<name>/poi/*.md               its places (POI)
         _inbox/*.md                         imported, to be sorted
@@ -88,6 +89,12 @@ Nothing from JanitorAI is lost on the way. Scripts, inclusion groups and extensi
 - In the world's `_index.md`, `{{areas}}` is replaced with the list of areas, with their `summary` if they have one.
 - A POI **without a text** is only a line in that list. **With a text and `keys`**, it is also an entry.
 
+## Sections and tags
+
+A section is a folder of `world/`, and it stands for a JanitorAI tag: moving a card to another section changes its tag. A card can have several tags. The first one gives its section, the others are kept and exported as they are. "Important" and "Secret" only count when there is no other tag. Areas and places stay where they are, whatever their tags.
+
+A tag that this tool does not know gets its own section. Only the spelling of the tags `character` and `location` was checked in a real export. The others are assumed to be the names in JanitorAI's menu, in lower case; if your cards have another spelling, it is kept.
+
 ## Ids
 
 JanitorAI recognizes an entry by its `id`. `import` and `build` therefore record the known ids in `dist/ids.json`.
@@ -111,7 +118,7 @@ You can upload the export, change entries on JanitorAI (scripts, for example), t
 - If the same field changed on both sides, the editor shows both versions and asks. On the command line, use `--keep local` or `--keep online`. A text that you do not keep goes to the trash can.
 - `{{pois}}` and `{{areas}}` stay in place, unless the generated list itself was edited online: you are asked then too.
 - If an entry's card is in the trash can, you are asked whether to restore it (on the command line, `--skip-trashed` leaves it there).
-- Entries created online arrive in `world/_inbox`. `import` never deletes a card, it only reports the ones missing online.
+- Entries created online go to the section of their tag, or to `world/_inbox` for locations and entries without a tag. `import` never deletes a card, it only reports the ones missing online.
 
 This relies on `dist/sync.json`. Without it, any difference is asked for, because nothing tells which side changed.
 

@@ -5,6 +5,7 @@ import type { NewCard, PlacesTo } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import { folderName } from "../core/names.js";
+import { CHARACTERS, mainTag, sectionIn, SECTIONS } from "../core/sections.js";
 import type { Trashed } from "../core/trash.js";
 import type { FolderList, Opened, WorldInfo } from "../core/worlds.js";
 
@@ -181,8 +182,9 @@ async function save(path = openPath) {
   if (!path || !draft) return;
   if (!cardAt(path)) return toast(`${path} no longer exists on disk`);
   const sent = JSON.stringify(draft);
+  let saved: string;
   try {
-    await api("save", { path, hash: draft.hash, edit: { fields: draft.fields, body: draft.body } });
+    ({ path: saved } = await api<{ path: string }>("save", { path, hash: draft.hash, edit: { fields: draft.fields, body: draft.body } }));
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) return refresh();
     throw e;
@@ -190,6 +192,14 @@ async function save(path = openPath) {
   // Text typed while saving stays a draft, now on top of the saved version.
   const typedMeanwhile = JSON.stringify(draft) !== sent;
   if (!typedMeanwhile) drafts.delete(path);
+  if (saved !== path) { // its main tag changed
+    if (typedMeanwhile) { drafts.delete(path); drafts.set(saved, draft); }
+    if (openPath === path) openPath = saved;
+    await refresh();
+    const now = cardAt(saved);
+    if (typedMeanwhile && now) { draft.hash = now.hash; renderActions(); }
+    return toast(`${now ? nameOf(now) : saved} moved to ${folderLabel(folderOf(saved))}, for its tag`);
+  }
   await refresh(false); // the form already shows what was saved
   if (typedMeanwhile) {
     const card = cardAt(path);
@@ -338,7 +348,38 @@ const worldLabel = () => {
 
 function folderLabel(dir: string): string {
   const area = dir.endsWith("/poi") && areaOf(dir);
-  return area ? areaName(area) : { characters: "Characters", areas: `Areas of ${worldLabel()}`, _inbox: "Inbox, to be sorted", [DRAFTS]: "Drafts" }[dir] ?? (dir || "world");
+  return area ? areaName(area) : { [AREAS]: "Locations, as an area", _inbox: "Inbox, to be sorted", [DRAFTS]: "Drafts" }[dir]
+    ?? (isSection(dir) ? sectionLabel(dir) : dir || "world");
+}
+
+/** A type of card: a folder at the top of the world. */
+const isSection = (dir: string) => /^[^_/][^/]*$/.test(dir);
+
+/** The name of a section, or for a tag that this tool does not know, that tag. */
+function sectionLabel(dir: string): string {
+  const known = sectionIn(dir);
+  if (known) return known.label;
+  const tags = (state.cards.find((c) => folderOf(c.path) === dir)?.meta.tags ?? []) as string[];
+  const label = String(tags[mainTag(tags)] ?? dir);
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/** Asks for a type of card and adds its section. */
+async function addSection() {
+  const missing = SECTIONS.filter((s) => s.dir !== CHARACTERS && s.dir !== AREAS && !state.folders.includes(s.dir));
+  let chosen: string | undefined;
+  await ask("Add a section", "Close",
+    h("p", {}, missing.length ? "Each section is a type of card, with the tag of the same name on JanitorAI." : "All the sections are already there."),
+    h("div", { className: "types" }, ...missing.map((s) =>
+      h("button", { type: "button", onclick: () => { chosen = s.dir; dismiss(); } }, `${s.icon} ${s.label}`))));
+  if (!chosen) return;
+  await api("section/add", { dir: chosen });
+  await refresh();
+}
+
+async function removeSection(dir: string) {
+  await api("section/remove", { dir });
+  await refresh();
 }
 
 let dragged: string | undefined;
@@ -448,12 +489,15 @@ function renderTree() {
   const group = (dir: string) => {
     const cards = cardsIn(dir), label = folderLabel(dir);
     if (query && !cards.length) return [];
+    const icon = isSection(dir) ? sectionIn(dir)?.icon ?? "🏷️" : undefined;
+    const isRemovable = isSection(dir) && dir !== CHARACTERS && ![...state.cards, ...state.invalid].some((c) => c.path.startsWith(`${dir}/`));
     return [dropTarget(h("div", { className: "group" },
-      h("div", { className: "row-line" }, h("h3", {}, label),
-        dir !== "" && dir !== "_inbox" && addButton(dir === "characters" ? "New character" : dir === DRAFTS ? "New draft" : `New card in ${label}`, () => createNew("card", dir))),
+      h("div", { className: "row-line" }, h("h3", {}, icon ? `${icon} ${label}` : label),
+        isRemovable && h("button", { className: "icon", title: `Remove the empty section ${label}`, ariaLabel: `Remove the empty section ${label}`, onclick: () => void attempt(() => removeSection(dir)) }, "×"),
+        dir !== "" && dir !== "_inbox" && addButton(newCardTitle(dir), () => createNew("card", dir))),
       dir === "_inbox" && h("p", { className: "hint" },
-        `Drag each card to Characters, to ${worldLabel()} to make it an area, or to an area to make it one of its places. Or open it and change its Folder.`),
-      dir === DRAFTS && cards.length > 0 && h("p", { className: "hint" }, `Exported as disabled: they never trigger. To publish one, drag it to Characters, to ${worldLabel()} or to an area.`),
+        "Drag each card to Locations to make it an area, to an area to make it one of its places, or to another section. Or open it and change its Folder."),
+      dir === DRAFTS && cards.length > 0 && h("p", { className: "hint" }, `Exported as disabled: they never trigger. To publish one, drag it to a section or to an area.`),
       h("div", { className: "children" }, ...cards.map(cardButton),
         !cards.length && h("div", { className: "empty" }, dir === DRAFTS ? "Drag a card here to work on it" : "No card yet"))), dir)];
   };
@@ -474,19 +518,27 @@ function renderTree() {
     .sort((a, b) => compare(position(cardAt(`${a}/_index.md`), "rank"), position(cardAt(`${b}/_index.md`), "rank"))
       || areaName(a).localeCompare(areaName(b)));
   const world = cardAt(WORLD);
-  const worldGroup = h("div", { className: "group" },
-    dropTarget(h("div", { className: "row-line heading" },
-      world ? cardButton(world) : missingButton(worldLabel(), () => createNew("world")),
+  const shownAreas = areaFolders.flatMap(area);
+  const locations = query && !shownAreas.length ? [] : [h("div", { className: "group" },
+    dropTarget(h("div", { className: "row-line" }, h("h3", {}, `${sectionIn(AREAS)!.icon} ${sectionIn(AREAS)!.label}`),
       addButton("New area", () => createNew("area"))), AREAS),
-    h("div", { className: "children" }, ...areaFolders.flatMap(area),
+    h("div", { className: "children" }, ...shownAreas,
       !areaFolders.length && h("div", { className: "empty" }, "No area yet, add one with +"),
-      dropTarget(h("div", { className: "new-area" }, "Drop here to make it an area"), AREAS)));
+      dropTarget(h("div", { className: "new-area" }, "Drop here to make it an area"), AREAS)))];
+  const rank = (dir: string) => { const i = SECTIONS.findIndex((s) => s.dir === dir); return i < 0 ? SECTIONS.length : i; };
+  const sections = state.folders.filter((f) => isSection(f) && f !== CHARACTERS && f !== AREAS)
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const worldGroup = h("div", { className: "group" },
+    h("div", { className: "row-line heading" },
+      world ? cardButton(world) : missingButton(worldLabel(), () => createNew("world")),
+      addButton("Add a section", addSection)),
+    h("div", { className: "children" }, ...group(CHARACTERS), ...locations, ...sections.flatMap(group)));
 
-  const others = state.folders.filter((f) => f !== "characters" && f !== DRAFTS && !areaOf(f));
+  const others = state.folders.filter((f) => f !== DRAFTS && !areaOf(f) && !isSection(f));
   if (state.cards.some((c) => folderOf(c.path) === "" && !isIndex(c.path))) others.push("");
   const keyOf = (el: Element | null | undefined) => el instanceof HTMLElement ? el.dataset.key ?? el.title : "";
   const focused = keyOf(document.activeElement?.closest(TREE_ITEMS));
-  $("tree").replaceChildren(...group("characters"), worldGroup, ...others.flatMap(group), ...group(DRAFTS),
+  $("tree").replaceChildren(worldGroup, ...others.flatMap(group), ...group(DRAFTS),
     ...state.invalid.map((i) => h("div", { className: "group" },
       h("div", { className: "empty" }, h("span", { className: "mark error" }, "unreadable "), `${i.path}: ${i.message}`))));
   $("trash").replaceChildren(trashIcon(), h("span", { className: "label" }, "Trash can"),
@@ -587,7 +639,7 @@ function renderEditor() {
   logic.value = String(value(card, "logic") ?? "and_any");
   logic.onchange = () => change(current(card), "logic", logic.value === "and_any" ? null : logic.value);
   const folder = h("select", {},
-    ...[...new Set([placeOf(card.path), "characters", AREAS, ...state.folders])].filter((f) => !area || areaOf(f) !== areaOf(card.path)).map((f) => h("option", { value: f }, folderLabel(f))));
+    ...[...new Set([placeOf(card.path), CHARACTERS, AREAS, ...state.folders])].filter((f) => !area || areaOf(f) !== areaOf(card.path)).map((f) => h("option", { value: f }, folderLabel(f))));
   folder.value = placeOf(card.path);
   folder.disabled = !isMovable(card.path);
   if (folder.disabled) folder.title = "This area has places: move them elsewhere first";
@@ -651,7 +703,7 @@ function renderTrash() {
   const origin = ({ path, kind }: Trashed) => {
     if (kind === "text") return "a version of its text that you did not keep during an import";
     return path === WORLD ? "world" : isArea(path) ? "area" : isPoi(path) ? `place of ${areaName(areaOf(path)!)}`
-      : path.startsWith("characters/") ? "character" : isDraft(path) ? "draft" : "card";
+      : isDraft(path) ? "draft" : isSection(folderOf(path)) ? `in ${sectionLabel(folderOf(path))}` : "card";
   };
   const date = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   $("editor").replaceChildren(h("div", { className: "form" },
@@ -811,7 +863,7 @@ async function importFile(data: unknown, options: ImportOptions = {}): Promise<v
   }
   pastedJson = "";
   await refresh();
-  await ask("Import done", "OK", h("p", {}, `${result.updated} card(s) updated, ${result.created} new in the inbox.`), messageList(result.messages));
+  await ask("Import done", "OK", h("p", {}, `${result.updated} card(s) updated, ${result.created} new${result.toSort ? `, ${result.toSort} of them in the inbox to be sorted` : ""}.`), messageList(result.messages));
 }
 
 /** What the user is importing, kept until it is imported so that an error never loses it. */
@@ -844,10 +896,12 @@ async function importWorld() {
   });
 }
 
+const newCardTitle = (dir: string) => dir === CHARACTERS ? "New character" : dir === DRAFTS ? "New draft" : `New card in ${folderLabel(dir)}`;
+
 /** Asks for a name, then creates and opens the card. `dir`: see NewCard. */
 async function createNew(kind: NewCard["kind"], dir?: string) {
   const title = kind === "world" ? "Describe the world" : kind === "area" ? (dir ? `Describe ${areaName(dir)}` : "New area")
-    : dir === "characters" ? "New character" : dir === DRAFTS ? "New draft" : dir!.endsWith("/poi") ? `New place in ${folderLabel(dir!)}` : `New card in ${folderLabel(dir!)}`;
+    : dir!.endsWith("/poi") ? `New place in ${folderLabel(dir!)}` : newCardTitle(dir!);
   const name = h("input", { required: true, autofocus: true, value: kind === "world" ? state.name : kind === "area" && dir ? areaName(dir) : "" });
   if (!await ask(title, "Create", field("Name", name))) return;
   const { path } = await api<{ path: string }>("create", { name: name.value, kind, dir } satisfies NewCard);

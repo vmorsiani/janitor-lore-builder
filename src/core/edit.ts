@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path";
 import { AREAS, Card, DEFAULTS, LOGIC, LoreError, type Meta, parseCard, POIS, sameValue, slug } from "./card.js";
 import { poisOf } from "./export.js";
+import { AREAS_DIR, CHARACTERS, mainTag, sameTag, sectionIn, sectionOf } from "./sections.js";
 import { hash, type Universe } from "./universe.js";
 
 const POI_LIST = `Points of Interest:\n${POIS}`;
@@ -61,9 +62,56 @@ function readUnchanged(universe: Universe, rel: string, expected: string): strin
   return text;
 }
 
-export function saveCard(universe: Universe, rel: string, expected: string, edit: Edit) {
-  universe.save(applyEdit(parseCard(rel, readUnchanged(universe, rel, expected)), edit));
+/** Saves a card and returns its path: when its main tag changed, it goes to the section of the new one. */
+export function saveCard(universe: Universe, rel: string, expected: string, edit: Edit): string {
+  const before = parseCard(rel, readUnchanged(universe, rel, expected)), after = applyEdit(before, edit);
+  universe.save(after);
+  const path = sameValue(before.tags, after.tags) ? rel : fileByTag(universe, after);
   addMissingLists(universe);
+  return path;
+}
+
+/** The first folder of a path, "" for the card of the world. */
+const topOf = (rel: string) => (rel.includes("/") ? rel.split("/")[0]! : "");
+
+/** The tag of a section, spelled as in the cards it already has. */
+function tagOf(dir: string, cards: Card[]): string {
+  const known = sectionIn(dir)?.tag;
+  return cards.filter((c) => topOf(c.rel) === dir).map((c) => c.tags[mainTag(c.tags)])
+    .find((t) => t !== undefined && (known ? sameTag(t, known) : slug(t) === dir)) ?? known ?? dir;
+}
+
+/** The section for these tags. The inbox without a tag, and for a location, which is either an area or a place. */
+export function sectionFor(tags: string[]): string {
+  const tag = tags[mainTag(tags)];
+  if (!tag?.trim()) return "_inbox";
+  const dir = sectionOf(tag)?.dir ?? slug(tag);
+  return dir === AREAS_DIR ? "_inbox" : dir;
+}
+
+/** The header of a card that goes to `target`: only the tag that sorts it changes. In the inbox and drafts, it keeps them all. */
+function retag(card: Card, target: string, cards: Card[]): Meta {
+  const from = topOf(card.rel), to = topOf(target);
+  if (from === to) return card.meta;
+  let tags = card.tags;
+  if (!to.startsWith("_")) {
+    const tag = tagOf(to, cards), main = mainTag(tags);
+    if (main < 0) tags = [tag];
+    else if (!sameTag(tags[main]!, tag)) tags = tags.flatMap((t, i) => (i === main ? [tag] : sameTag(t, tag) ? [] : [t]));
+  }
+  const { tags: _, ...meta } = card.meta;
+  return sameValue(tags, new Card(target, {}, "").folderTags) || !tags.length ? meta : { ...meta, tags };
+}
+
+/** Moves a card of a section or of the inbox to the section of its main tag. Areas and places stay where they are. */
+export function fileByTag(universe: Universe, card: Card): string {
+  const dir = sectionFor(card.tags);
+  if (card.isDraft || topOf(card.rel) !== card.dir || !card.dir || dir === card.dir || !card.tags.length) return card.rel;
+  const target = freePath(universe, `${dir}/${card.file.replace(/\.md$/, "")}`);
+  mkdirSync(dirname(universe.file(target)), { recursive: true });
+  renameSync(universe.file(card.rel), universe.file(target));
+  universe.save(new Card(target, retag(card, target, universe.load().cards), card.body));
+  return target;
 }
 
 /**
@@ -85,20 +133,8 @@ const isEmptyFolder = (dir: string, except?: string) => !readdirSync(dir, { recu
   .some((f) => !f.isDirectory() && join(f.parentPath, f.name) !== except);
 
 /**
- * Adapts a card that becomes a draft or stops being one. It is always enabled once it leaves the drafts.
- * A draft is exported with the tags of the folder it left. Then it takes those of its new folder.
- */
-function crossDrafts(universe: Universe, before: Card, target: string) {
-  const after = new Card(target, before.meta, before.body);
-  if (before.isDraft === after.isDraft) return;
-  const { enabled, tags, ...meta } = before.meta;
-  const implied = before.isDraft && after.folderTags.length && [["character"], ["location"]].some((t) => sameValue(t, tags));
-  const kept = tags ?? (after.isDraft && before.tags.length ? before.tags : undefined);
-  universe.save(new Card(target, { ...meta, ...(kept !== undefined && !implied && { tags: kept }) }, before.body));
-}
-
-/**
  * Moves a card to another folder of world/ and returns its new path.
+ * The tag that sorts it follows, and it is always enabled once it leaves the drafts.
  * In "areas", it becomes an area with its own folder. An area without places can become an ordinary card again.
  */
 export function moveCard(universe: Universe, rel: string, expected: string, dir: string): string {
@@ -109,7 +145,7 @@ export function moveCard(universe: Universe, rel: string, expected: string, dir:
     : area ? rel : `areas/${file.replace(/\.md$/, "")}/_index.md`;
   checkPath(target);
   if (target === rel) return rel;
-  const from = universe.file(rel), to = universe.file(target);
+  const from = universe.file(rel), to = universe.file(target), { cards } = universe.load(), card = parseCard(rel, universe.read(rel));
   if (area && (dir.startsWith(`areas/${area}/`) || !isEmptyFolder(dirname(from), from))) {
     throw new LoreError("this area has places: move them elsewhere first");
   }
@@ -117,7 +153,9 @@ export function moveCard(universe: Universe, rel: string, expected: string, dir:
   mkdirSync(dirname(to), { recursive: true });
   renameSync(from, to);
   if (area) rmSync(dirname(from), { recursive: true });
-  crossDrafts(universe, parseCard(rel, universe.read(target)), target);
+  const meta = { ...retag(card, target, cards) };
+  if (card.isDraft !== new Card(target, meta, "").isDraft) delete meta.enabled;
+  if (!sameValue(meta, card.meta)) universe.save(new Card(target, meta, card.body));
   addMissingLists(universe);
   return target;
 }
@@ -155,7 +193,9 @@ export function removeCard(universe: Universe, rel: string, expected: string, pl
     renameSync(universe.file(p), universe.file(target));
     moved[p] = target;
     const place = cards.find((c) => c.rel === p);
-    if (place && areaIsOff) universe.save(new Card(target, { ...place.meta, enabled: false }, place.body)); // must not come back on by surprise
+    if (!place) continue;
+    // A place that was off with its area must not come back on by surprise.
+    universe.save(new Card(target, { ...retag(place, target, cards), ...(areaIsOff && { enabled: false }) }, place.body));
   }
   trashCard(universe, rel, expected, stamp); // last: its folder goes away once it is empty
   return { moved };
@@ -179,15 +219,35 @@ export function createCard(universe: Universe, { name, kind, dir }: NewCard): st
   if (existsSync(universe.file(rel))) throw new LoreError(`${rel} already exists`);
   const body = { world: `World: ${name}\n\nAreas:\n${AREAS}`, area: `Area: ${name}\n\n${POI_LIST}`, card: "" }[kind];
   const isPoi = rel.split("/").at(-2) === "poi";
-  universe.save(new Card(rel, isPoi ? { name } : { name, keys: [name] }, body));
+  const meta: Meta = isPoi ? { name } : { name, keys: [name] }, top = topOf(rel);
+  const tags = top && !top.startsWith("_") ? [tagOf(top, universe.load().cards)] : [];
+  if (tags.length && !sameValue(tags, new Card(rel, meta, body).folderTags)) meta.tags = tags;
+  universe.save(new Card(rel, meta, body));
   addMissingLists(universe);
   return rel;
 }
 
+/** Adds an empty section. */
+export function addSection(universe: Universe, dir: string) {
+  if (!sectionIn(dir)) throw new LoreError(`unknown section: ${dir}`);
+  mkdirSync(universe.file(dir), { recursive: true });
+}
+
+/** Removes a section without cards. */
+export function removeSection(universe: Universe, dir: string) {
+  if (!sections(universe).includes(dir) || dir === CHARACTERS) throw new LoreError(`this section cannot be removed: ${dir}`);
+  if (!isEmptyFolder(universe.file(dir))) throw new LoreError("this section still has files: move them elsewhere first");
+  rmSync(universe.file(dir), { recursive: true });
+}
+
+/** The folders of the sections on disk, apart from areas. */
+const sections = (universe: Universe) => !existsSync(universe.world) ? [] : readdirSync(universe.world, { withFileTypes: true })
+  .filter((d) => d.isDirectory() && !/^[_.]/.test(d.name) && d.name !== AREAS_DIR).map((d) => d.name);
+
 /** The folders a card can be moved to. */
 export function folders(universe: Universe): string[] {
   const areas = join(universe.world, "areas");
-  const found = new Set(["characters", "_drafts"]);
+  const found = new Set([CHARACTERS, "_drafts", ...sections(universe)]);
   if (existsSync(areas)) {
     for (const d of readdirSync(areas, { withFileTypes: true })) {
       if (d.isDirectory()) found.add(`areas/${d.name}/poi`);

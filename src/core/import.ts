@@ -1,10 +1,11 @@
-import { mkdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Card, DEFAULTS, flat, LOGIC, LoreError, type Meta, sameValue, slug } from "./card.js";
-import { addMissingLists, freePath } from "./edit.js";
+import { addMissingLists, fileByTag, freePath, sectionFor } from "./edit.js";
 import { areaCardOf, listsOf, ordered, render, toJson } from "./export.js";
 import { idProblems } from "./ids.js";
 import { showProblem } from "./lint.js";
+import { sameTag } from "./sections.js";
 import { clean, type Known, knownAs, recordImport, restoreLists, type Snapshot, snapshots } from "./sync.js";
 import { listTrash, type Trashed } from "./trash.js";
 import { hash, type Universe, writeAtomic } from "./universe.js";
@@ -134,6 +135,8 @@ export interface ImportResult {
   trashed: Trashed[];
   updated: number;
   created: number;
+  /** How many of the new cards are in the inbox: without a tag, or a location to place. */
+  toSort: number;
   messages: string[];
 }
 
@@ -198,7 +201,7 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
     throw new LoreError("This JSON is not a JanitorAI lorebook export.");
   }
   const cards = universe.loadAll();
-  const result: ImportResult = { errors: [], needsAcceptIds: false, conflicts: [], trashed: [], updated: 0, created: 0, messages: [] };
+  const result: ImportResult = { errors: [], needsAcceptIds: false, conflicts: [], trashed: [], updated: 0, created: 0, toSort: 0, messages: [] };
   result.errors = importErrors(items, cards, universe);
   if (result.errors.length) return result;
 
@@ -322,6 +325,16 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
     result.messages.push(`${draft}: published on JanitorAI, it is now ${rel}`);
   }
   result.updated = toSave.length;
+  // A card follows its main tag when it changed online, or when it was still waiting in the inbox.
+  const saved = new Map(toSave.map((c) => [c.rel, c]));
+  for (const [e, before] of pairs) {
+    const card = saved.get(before.rel) ?? before;
+    if (published.has(card.rel) || (before.dir !== "_inbox" && sameValue(before.tags, card.tags))) continue;
+    const rel = fileByTag(universe, card);
+    if (rel === card.rel) continue;
+    imported.set(e, { ...imported.get(e)!, path: rel });
+    result.messages.push(`${card.rel}: moved to ${rel}, for its tag`);
+  }
   for (const [i, e] of data.entries()) {
     if (cardOf(e)) continue;
     if (inTrash.has(e.id)) {
@@ -331,12 +344,16 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
       continue;
     }
     const meta = metaOf(e, i + 1, regular);
-    if (list(e.tags).length) meta.tags = e.tags;
-    const rel = freePath(universe, `_inbox/${slug(nameOf(e))}`);
+    const tags = list(e.tags).map(String), dir = sectionFor(tags);
+    // The world's own card is the only one with a fixed place. Other entries about the world have a section.
+    const rel = dir === "world" && sameTag(nameOf(e), universe.name) && !existsSync(universe.file("_index.md")) ? "_index.md"
+      : freePath(universe, `${dir}/${slug(nameOf(e))}`);
+    if (tags.length && !sameValue(tags, new Card(rel, {}, "").folderTags)) meta.tags = e.tags;
+    if (dir === "_inbox") result.toSort++;
     universe.save(new Card(rel, meta, contentOf(e)));
     imported.set(e, { entry: e, path: rel });
     result.created++;
-    if (wasHere.has(e.id)) result.messages.push(`! "${nameOf(e)}" was deleted here but is still on JanitorAI: it is back in the inbox`);
+    if (wasHere.has(e.id)) result.messages.push(`! "${nameOf(e)}" was deleted here but is still on JanitorAI: it is back, in ${rel}`);
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   for (const c of discarded) {

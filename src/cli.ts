@@ -123,7 +123,7 @@ function main(): number {
         return 1;
       }
       for (const m of r.messages) console.log(m);
-      console.log(`${r.updated} card(s) updated, ${r.created} new in world/_inbox (to be sorted).`);
+      console.log(`${r.updated} card(s) updated, ${r.created} new${r.toSort ? `, ${r.toSort} of them in world/_inbox (to be sorted)` : ""}.`);
       return 0;
     }
     default: throw new LoreError(`Unknown command: ${command}\n\n${HELP}`);

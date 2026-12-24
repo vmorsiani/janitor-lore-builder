@@ -6,7 +6,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS, parseCard, formatCard } from "../core/card.js";
 import { diffWords } from "../core/diff.js";
-import { addMissingLists, ConflictError, createCard, moveCard, removeCard, saveCard, trashCard } from "../core/edit.js";
+import { addMissingLists, addSection, ConflictError, createCard, folders, moveCard, removeCard, removeSection, saveCard, trashCard } from "../core/edit.js";
 import { build } from "../core/export.js";
 import { importJson } from "../core/import.js";
 import { lint } from "../core/lint.js";
@@ -298,6 +298,91 @@ test("import: the switch follows JanitorAI, and asks only when it was also chang
   assert.deepEqual(importJson(u, on).conflicts.map((c) => [c.field, c.local, c.online]), [["enabled", "off", "on"]]);
   importJson(u, on, { keep: "online" });
   assert.equal(cardNamed("Odile Marsh").enabled, true);
+});
+
+const imported = (name: string, tags: string[]) => {
+  importJson(u, [...uploaded(), { id: `new-${name}`, name, tags, content: "Text.", key: [name] }]);
+  return cardNamed(name).rel;
+};
+
+test("import: a new card goes to the section of its main tag", () => {
+  const data = uploaded();
+  const add = (name: string, tags?: string[]) => data.push({ id: `new-${name}`, name, tags, content: "Text.", key: [name], priority: data.length + 1, insertion_order: 100 * (data.length + 1) });
+  add("Gulls", ["faction", "character"]);
+  add("Compass", ["Item"]);
+  add("Oath", ["important", "lore"]);
+  add("Star", ["important"]);
+  add("Dream", ["Sea Omen"]);
+  add("Cove", ["Location"]);
+  add("Loose");
+  add("Tides", ["world"]);
+  const r = importJson(u, data);
+  assert.deepEqual([r.errors, r.conflicts, r.created, r.toSort], [[], [], 8, 2]);
+  assert.deepEqual(["Gulls", "Compass", "Oath", "Star", "Dream", "Cove", "Loose", "Tides"].map((n) => cardNamed(n).rel), [
+    "factions/gulls.md", "items/compass.md", "lore/oath.md", "important/star.md", "sea-omen/dream.md", "_inbox/cove.md", "_inbox/loose.md", "world/tides.md",
+  ]);
+  const out = exported();
+  for (const e of data) assert.deepEqual(out.find((o) => o.name === e.name)!.tags, e.tags ?? [], e.name);
+  assert.deepEqual(importJson(u, out).messages, []);
+
+  // The spelling seen online is used for new cards, also for an unknown tag.
+  for (const [dir, tag] of [["items", "Item"], ["sea-omen", "Sea Omen"], ["events", "event"]] as const) {
+    const rel = createCard(u, { name: `Second ${dir}`, kind: "card", dir });
+    assert.deepEqual(u.loadAll().find((c) => c.rel === rel)!.tags, [tag]);
+  }
+});
+
+test("moving a card to another section only changes its main tag", () => {
+  const rel = imported("Gulls", ["faction", "secret", "character"]), tags = () => cardNamed("Gulls").tags;
+  let now = move(rel, "items");
+  assert.deepEqual(tags(), ["item", "secret", "character"]);
+  now = move(now, "characters");
+  assert.deepEqual(tags(), ["character", "secret"]);
+  now = move(now, "_drafts");
+  assert.deepEqual(tags(), ["character", "secret"]);
+  now = move(now, "areas/harbor/poi");
+  assert.deepEqual(tags(), ["location", "secret"]);
+  now = move(now, "areas/cliff-top/poi");
+  assert.deepEqual(tags(), ["location", "secret"]);
+  now = move(now, "_inbox");
+  assert.deepEqual(tags(), ["location", "secret"]);
+  const before = u.read(ODILE);
+  assert.equal(move(move(ODILE, "lore"), "characters"), ODILE);
+  assert.equal(u.read(ODILE), before);
+});
+
+test("a card follows its main tag when it is edited here or online, but not areas and places", () => {
+  assert.equal(saveCard(u, ODILE, hash(u.read(ODILE)), { fields: { tags: ["faction", "character"] } }), "factions/odile-marsh.md");
+  assert.equal(saveCard(u, BELL, hash(u.read(BELL)), { fields: { tags: ["character", "location"] } }), BELL);
+  importJson(u, uploaded());
+  const data = exported();
+  online(data, "Odile Marsh", (e) => { e.tags = ["history"]; });
+  online(data, "Harbor", (e) => { e.tags = ["culture"]; });
+  const r = importJson(u, data);
+  assert.deepEqual([r.conflicts, cardNamed("Odile Marsh").rel, cardNamed("Harbor").rel], [[], "history/odile-marsh.md", HARBOR]);
+  assert.deepEqual(exported(), data);
+});
+
+test("a card that waited in the inbox is sorted by the next import", () => {
+  importJson(u, uploaded());
+  const data = exported(), rel = createCard(u, { name: "Gulls", kind: "card", dir: "_inbox" });
+  saveCard(u, rel, hash(u.read(rel)), { fields: {}, body: "Text." });
+  data.push({ ...exported().at(-1)!, id: "new", tags: ["faction"] });
+  assert.equal(importJson(u, data).created, 0);
+  assert.equal(cardNamed("Gulls").rel, "factions/gulls.md");
+});
+
+test("sections: add, remove when empty", () => {
+  addSection(u, "factions");
+  assert.ok(folders(u).includes("factions"));
+  const rel = createCard(u, { name: "Gulls", kind: "card", dir: "factions" });
+  assert.throws(() => removeSection(u, "factions"), /still has files/);
+  trashCard(u, rel, hash(u.read(rel)));
+  removeSection(u, "factions");
+  assert.ok(!folders(u).includes("factions"));
+  assert.equal(restoreCard(u, listTrash(u)[0]!.file), rel);
+  for (const dir of ["../x", "nope"]) assert.throws(() => addSection(u, dir), /unknown/);
+  for (const dir of ["characters", "areas", "_drafts", "..", "."]) assert.throws(() => removeSection(u, dir), /cannot be removed/);
 });
 
 test("a card uploaded before it had an id, then turned into a draft, gets its id", () => {
