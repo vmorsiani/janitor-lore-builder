@@ -4,6 +4,7 @@ release/
 __pycache__/
 *.tgz
 .trash/
+.backup/
 demo/dist/
 
 # A private universe kept next to the tool, and personal notes

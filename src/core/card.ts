@@ -1,14 +1,14 @@
 import { Document, isCollection, isMap, isScalar, parseDocument, type Tags, visit } from "yaml";
-import { sectionIn } from "./sections.js";
+import { LOCATIONS, sectionIn } from "./sections.js";
+import { DRAFTS, folderOf, parentOf, topOf, WORLD_CARD } from "./tree.js";
 
 export type Meta = Record<string, unknown>;
 
 /** An error to show to the user as is, without a stack trace. */
 export class LoreError extends Error {}
 
-/** Placeholders for generated lists: the places of an area, the areas of the world. */
-export const POIS = "{{pois}}";
-export const AREAS = "{{areas}}";
+/** Placeholder for the generated list of the cards inside a card. In the card of the world, the locations. */
+export const CHILDREN = "{{children}}";
 
 /** JanitorAI defaults: cards only store the values that differ. */
 export const DEFAULTS: Meta = {
@@ -46,10 +46,11 @@ export class Card {
     this.body = body.trim();
   }
 
-  private get parts() { return this.rel.split("/"); }
-  get file() { return this.parts.at(-1)!; }
+  get file() { return this.rel.split("/").at(-1)!; }
   /** The card's folder, "" at the root of world/. */
-  get dir() { return this.parts.slice(0, -1).join("/"); }
+  get dir() { return folderOf(this.rel); }
+  /** The path of the card that contains this one, if any. */
+  get parent() { return parentOf(this.rel); }
 
   get id() { return this.meta.id ? String(this.meta.id) : undefined; }
   get name() { return "name" in this.meta ? String(this.meta.name) : this.file.replace(/\.md$/, ""); }
@@ -68,25 +69,23 @@ export class Card {
   get summary() { return this.meta.summary ? String(this.meta.summary) : ""; }
   get order() { return numberOr(this.meta.order, Infinity); }
   get rank() { return numberOr(this.meta.rank, 9999); }
-  /** The card's own switch. Its area can also turn it off, see isOn in export.ts. */
+  /** The card's own switch. The cards that contain it can also turn it off, see isOn in export.ts. */
   get enabled() { return !this.isDraft && Boolean(this.meta.enabled ?? true); }
   get constant() { return Boolean(this.meta.constant); }
 
-  get isIndex() { return this.file === "_index.md"; }
   /** The card of the world itself, at the root of world/. */
-  get isWorld() { return this.rel === "_index.md"; }
-  /** An area: a folder of areas/, described by its _index.md. */
-  get isArea() { return /^areas\/[^/]+\/_index\.md$/.test(this.rel); }
-  get isPoi() { return this.parts.at(-2) === "poi"; }
-  /** In _drafts/: exported as disabled, until it is moved to another folder. */
-  get isDraft() { return this.parts[0] === "_drafts"; }
-  /** Whether it is exported. Without a text, a POI is only a line in its area's list. */
+  get isWorld() { return this.rel === WORLD_CARD; }
+  /** In _drafts/: exported as disabled, until it is moved elsewhere. */
+  get isDraft() { return topOf(this.rel) === DRAFTS; }
+  /** Whether it is exported. Without a text, a card is only a line in a list. */
   get isEntry() { return this.body !== ""; }
+  /** Whether it can be in a generated list: the one of its parent, or for a location, the one of the world. */
+  get isListed() { return this.parent !== undefined || this.dir === LOCATIONS; }
 
-  /** Tags implied by the folder. */
+  /** Tags implied by the section, at any depth. */
   get folderTags(): string[] {
     if (this.isWorld) return ["world"];
-    const section = this.dir && sectionIn(this.parts[0]!);
+    const section = sectionIn(topOf(this.rel));
     return section ? [section.tag] : [];
   }
   get tags() { return "tags" in this.meta ? strings(this.meta.tags) : this.folderTags; }

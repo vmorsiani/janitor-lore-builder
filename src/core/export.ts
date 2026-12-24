@@ -1,40 +1,46 @@
-import { AREAS, type Card, compare, DEFAULTS, LOGIC, LoreError, type Meta, POIS, tokens } from "./card.js";
+import { type Card, CHILDREN, compare, DEFAULTS, LOGIC, LoreError, type Meta, tokens } from "./card.js";
 import { lint, type Problem } from "./lint.js";
 import { idProblems } from "./ids.js";
+import { LOCATIONS, typeOf } from "./sections.js";
 import { recordExport } from "./sync.js";
+import { ancestorsOf } from "./tree.js";
 import { type Universe, writeAtomic } from "./universe.js";
 
 const byRank = (a: Card, b: Card) => a.rank - b.rank || compare(a.name, b.name);
 
-/** Enabled POIs of the area whose _index.md is `index`, in list order. */
-export function poisOf(index: Card, cards: Card[]): Card[] {
-  const dir = index.dir ? `${index.dir}/poi` : "poi";
-  return cards.filter((c) => c.dir === dir && c.enabled).sort(byRank);
-}
+/** The enabled cards directly inside a card, in list order. For the world, its locations. */
+export const childrenOf = (card: Card, cards: Card[]) =>
+  cards.filter((c) => c.enabled && (card.isWorld ? c.dir === LOCATIONS : c.parent === card.rel)).sort(byRank);
 
-/** Enabled areas, in list order. */
-export const areasOf = (cards: Card[]) => cards.filter((c) => c.isArea && c.enabled).sort(byRank);
+/** The cards that contain this one, the closest first. */
+export const parentsOf = (card: Card, cards: Card[]): Card[] =>
+  ancestorsOf(card.rel).flatMap((path) => cards.find((c) => c.rel === path) ?? []);
 
-/** The card of the area a place is in. */
-export const areaCardOf = (card: Card, cards: Card[]) =>
-  card.isPoi ? cards.find((c) => c.isArea && c.dir === card.dir.replace(/\/poi$/, "")) : undefined;
-
-/** Whether the entry can trigger. An area that is off turns off its places too, without changing their own switch. */
-export const isOn = (card: Card, cards: Card[]) => card.enabled && (areaCardOf(card, cards)?.enabled ?? true);
+/** Whether the entry can trigger. A card that is off turns off everything inside it, without changing their own switch. */
+export const isOn = (card: Card, cards: Card[]) => card.enabled && parentsOf(card, cards).every((c) => c.enabled);
 
 /** Whether part of the text is generated, so that an exported text must not replace it. */
-export const isGenerated = (card: Card) => card.body.includes(POIS) || (card.isWorld && card.body.includes(AREAS));
+export const isGenerated = (card: Card) => card.body.includes(CHILDREN);
 
-/** The list each placeholder of the card stands for. */
+/**
+ * The list each placeholder of the card stands for: the cards inside it, under the name of their type.
+ * With a single type, a text just above the placeholder is already its heading.
+ */
 export function listsOf(card: Card, cards: Card[]): Record<string, string> {
-  const lists: Record<string, string> = {};
-  const lines = (listed: Card[]) => listed.map((c) => (c.summary ? `- ${c.name}: ${c.summary}` : `- ${c.name}`)).join("\n");
-  if (card.body.includes(POIS)) lists[POIS] = lines(poisOf(card, cards));
-  if (card.isWorld && card.body.includes(AREAS)) lists[AREAS] = lines(areasOf(cards));
-  return lists;
+  if (!isGenerated(card)) return {};
+  const groups = new Map<string, { rank: number; lines: string[] }>();
+  for (const c of childrenOf(card, cards)) {
+    const { label, rank } = typeOf(c.tags), group = groups.get(label) ?? { rank, lines: [] };
+    group.lines.push(c.summary ? `- ${c.name}: ${c.summary}` : `- ${c.name}`);
+    groups.set(label, group);
+  }
+  const hasHeading = groups.size === 1 && /[^\n]\n?$/.test(card.body.slice(0, card.body.indexOf(CHILDREN)));
+  const list = [...groups].sort(([a, x], [b, y]) => x.rank - y.rank || compare(a, b))
+    .flatMap(([label, { lines }]) => (hasHeading ? lines : [`${label}:`, ...lines])).join("\n");
+  return { [CHILDREN]: list };
 }
 
-/** The text sent to the model, with {{pois}} and, in the world card, {{areas}} replaced with their list. */
+/** The text sent to the model, with {{children}} replaced with its list. */
 export function render(card: Card, cards: Card[]): string {
   let text = card.body;
   for (const [placeholder, list] of Object.entries(listsOf(card, cards))) text = text.replaceAll(placeholder, () => list);
@@ -67,7 +73,7 @@ export interface BuildResult {
   /** The exported JSON, missing if the build failed. */
   json?: string;
   count: number;
-  /** How many of the entries are off: drafts, disabled cards and places of a disabled area. */
+  /** How many of the entries are off: drafts, disabled cards and what is inside them. */
   disabled: number;
   tokens: number;
   errors: Problem[];

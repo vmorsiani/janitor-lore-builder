@@ -8,6 +8,7 @@ import { importJson } from "./core/import.js";
 import { lint, showProblem } from "./core/lint.js";
 import { simulate } from "./core/sim.js";
 import { Universe } from "./core/universe.js";
+import { upgrade } from "./core/upgrade.js";
 import { start } from "./server.js";
 
 const HELP = `lore - manage a JanitorAI lorebook as files
@@ -24,6 +25,8 @@ function open(dir: string | undefined): Universe {
   if (!dir) throw new LoreError(HELP);
   const universe = new Universe(dir);
   if (!universe.exists()) throw new LoreError(`${universe.root} is not a world: it has no world.yaml. Open it in the editor to add one.`);
+  const backup = upgrade(universe);
+  if (backup) console.log(`This world was converted: any card can now contain others. Copy from before: ${backup}\n`);
   return universe;
 }
 

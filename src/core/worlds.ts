@@ -4,8 +4,9 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { parseDocument, stringify } from "yaml";
 import { LoreError } from "./card.js";
-import { createCard } from "./edit.js";
+import { createWorldCard } from "./edit.js";
 import { Universe, writeAtomic } from "./universe.js";
+import { LAYOUT } from "./upgrade.js";
 
 export interface WorldInfo {
   root: string;
@@ -22,6 +23,9 @@ max_tokens: 300
 # Words too common in this world to be used as a key or an exclusion
 generic_keys: []
 `;
+const layout = `# How the cards are stored, used by the tool
+layout: ${LAYOUT}
+`;
 
 function checkFolder(path: unknown): string {
   if (typeof path !== "string" || !isAbsolute(path.trim())) throw new LoreError("Give the full path of a folder.");
@@ -37,8 +41,8 @@ export function createWorld(name: string, folder: string): Universe {
     throw new LoreError(`${universe.root} already exists and is not empty. Choose another name, or add a new folder at the end.`);
   }
   mkdirSync(universe.world, { recursive: true });
-  createCard(universe, { name, kind: "world" });
-  writeAtomic(universe.settings, worldFile(name)); // last: the folder is a world once it is complete
+  createWorldCard(universe, name);
+  writeAtomic(universe.settings, worldFile(name) + layout); // last: the folder is a world once it is complete
   return universe;
 }
 
@@ -55,7 +59,7 @@ export function openWorld(path: string, newName?: string): Opened {
   if (!newName?.trim()) {
     return { needsWorldFile: true, suggestedName: universe.load().cards.find((c) => c.isWorld)?.name ?? universe.name };
   }
-  writeAtomic(universe.settings, worldFile(newName.trim()));
+  writeAtomic(universe.settings, worldFile(newName.trim())); // without a layout: the cards may have the former one
   return { root: universe.root };
 }
 

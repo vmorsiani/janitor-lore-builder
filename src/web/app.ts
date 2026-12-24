@@ -1,12 +1,13 @@
 import type { CardView, Home, Preview, State } from "../api.js";
 import type { Meta } from "../core/card.js";
 import { diffWords, type Piece } from "../core/diff.js";
-import type { NewCard, PlacesTo } from "../core/edit.js";
+import type { InsideTo, Moved, NewCard, Placed } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import { folderName } from "../core/names.js";
-import { CHARACTERS, mainTag, sectionIn, SECTIONS } from "../core/sections.js";
+import { CHARACTERS, LOCATIONS, mainTag, sameTag, sectionIn, SECTIONS, typeOf, withMainTag } from "../core/sections.js";
 import type { Trashed } from "../core/trash.js";
+import { ancestorsOf, DRAFTS, folderOf, INBOX, insideOf, isCardPath, isInside, parentOf, placeOf, topOf, WORLD_CARD } from "../core/tree.js";
 import type { FolderList, Opened, WorldInfo } from "../core/worlds.js";
 
 /** Unsaved changes to a card, on top of the file version identified by `hash`. */
@@ -22,7 +23,7 @@ const LOGIC_LABELS: Record<string, string> = {
 /** Folder of the open world, from the address of the page. Empty on the start screen. */
 const worldRoot = new URLSearchParams(location.search).get("world") ?? "";
 
-let state: State = { name: "", root: "", maxTokens: 300, genericKeys: [], cards: [], invalid: [], folders: [], trash: [] };
+let state: State = { name: "", root: "", maxTokens: 300, genericKeys: [], cards: [], invalid: [], sections: [], trash: [] };
 let preview: Preview = { problems: [], hits: [], total: 0, entries: 0, tokens: 0 };
 let openPath: string | undefined;
 /** Whether the trash can is shown instead of a card. */
@@ -120,22 +121,9 @@ const messageList = (items: string[]) => h("ul", {}, ...items.map((i) => h("li",
 // --- Cards and drafts ---
 
 const cardAt = (path?: string) => state.cards.find((c) => c.path === path);
-const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
-const WORLD = "_index.md";
-/** The card of an area or of the world: it describes its folder and stays in it. */
-const isIndex = (path: string) => path.split("/").at(-1) === "_index.md";
-const areaOf = (path: string) => /^areas\/[^/]+(?=\/)/.exec(path)?.[0];
-/** "areas" as a destination: the card becomes an area. */
-const AREAS = "areas";
-const isArea = (path: string) => isIndex(path) && areaOf(path) !== undefined;
-/** Where a card is, as a destination that can be chosen. */
-const placeOf = (path: string) => isArea(path) ? AREAS : folderOf(path);
-/** The world stays where it is, and so does an area as long as it has places. */
-const isMovable = (path: string) => !isIndex(path)
-  || (isArea(path) && !state.cards.some((c) => c.path !== path && c.path.startsWith(`${folderOf(path)}/`)));
-const DRAFTS = "_drafts";
-const isDraft = (path: string) => path.startsWith(`${DRAFTS}/`);
-const isPoi = (path: string) => folderOf(path).endsWith("/poi");
+const isDraft = (path: string) => topOf(path) === DRAFTS;
+/** What is inside a card, at any depth. */
+const allInside = (path: string) => state.cards.filter((c) => isInside(c.path, path));
 
 const value = (card: CardView, field: string) => {
   const fields = drafts.get(card.path)?.fields;
@@ -143,6 +131,10 @@ const value = (card: CardView, field: string) => {
 };
 const bodyOf = (card: CardView) => drafts.get(card.path)?.body ?? card.body;
 const nameOf = (card: CardView) => String(value(card, "name") ?? card.name);
+const tagsOf = (card: CardView) => ((value(card, "tags") as unknown[] | null) ?? card.folderTags).map(String);
+/** The name of a type for a single card: its tag. */
+const typeName = (tag: string) => tag.charAt(0).toUpperCase() + tag.slice(1);
+const iconOf = (card: CardView) => typeOf(tagsOf(card)).icon;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -156,6 +148,7 @@ function change(card: CardView, field: string, next: unknown) {
   const { fields } = draftOf(card);
   if (same(card.meta[field], next)) delete fields[field];
   else fields[field] = next ?? null;
+  if (field === "tags") showType();
   changed(card);
 }
 
@@ -182,9 +175,9 @@ async function save(path = openPath) {
   if (!path || !draft) return;
   if (!cardAt(path)) return toast(`${path} no longer exists on disk`);
   const sent = JSON.stringify(draft);
-  let saved: string;
+  let saved: Placed;
   try {
-    ({ path: saved } = await api<{ path: string }>("save", { path, hash: draft.hash, edit: { fields: draft.fields, body: draft.body } }));
+    saved = await api<Placed>("save", { path, hash: draft.hash, edit: { fields: draft.fields, body: draft.body } });
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) return refresh();
     throw e;
@@ -192,13 +185,9 @@ async function save(path = openPath) {
   // Text typed while saving stays a draft, now on top of the saved version.
   const typedMeanwhile = JSON.stringify(draft) !== sent;
   if (!typedMeanwhile) drafts.delete(path);
-  if (saved !== path) { // its main tag changed
-    if (typedMeanwhile) { drafts.delete(path); drafts.set(saved, draft); }
-    if (openPath === path) openPath = saved;
-    await refresh();
-    const now = cardAt(saved);
-    if (typedMeanwhile && now) { draft.hash = now.hash; renderActions(); }
-    return toast(`${now ? nameOf(now) : saved} moved to ${folderLabel(folderOf(saved))}, for its tag`);
+  if (saved.path !== path) { // its main tag changed
+    await follow(saved.moved);
+    return toast(`${nameAt(saved.path)} moved to ${placeName(placeOf(saved.path))}, for its type`);
   }
   await refresh(false); // the form already shows what was saved
   if (typedMeanwhile) {
@@ -206,40 +195,52 @@ async function save(path = openPath) {
     if (card) draft.hash = card.hash;
     renderActions();
   } else if (path === openPath && draft.body !== undefined && cardAt(path)?.body !== draft.body.trim()) {
-    renderEditor(); // {{pois}} was added to the text
+    renderEditor(); // {{children}} was added to the text
   }
 }
 
-async function move(path: string, dir: string) {
-  const card = cardAt(path);
-  if (!card || placeOf(path) === dir) return;
-  const moved = await api<{ path: string }>("move", { path, hash: card.hash, dir });
-  const draft = drafts.get(path);
-  if (draft) { drafts.delete(path); drafts.set(moved.path, draft); }
-  if (openPath === path) openPath = moved.path;
-  reveal(moved.path);
+/** Reads the cards again after some of them moved, and keeps what was open and unsaved. */
+async function follow(moved: Moved) {
+  const upToDate: string[] = [];
+  const unsaved = Object.entries(moved).flatMap(([from, to]) => {
+    const draft = drafts.get(from);
+    if (!draft) return [];
+    if (cardAt(from)?.hash === draft.hash) upToDate.push(to);
+    drafts.delete(from);
+    return [[to, draft] as const];
+  });
+  for (const [to, draft] of unsaved) drafts.set(to, draft);
+  openPath = openPath && (moved[openPath] ?? openPath);
+  if (openPath) reveal(openPath);
   await refresh();
-  const name = nameOf(cardAt(moved.path) ?? card);
-  toast(dir === DRAFTS ? `${name} is now a draft: it is exported as disabled` : dir === AREAS ? `${name} is now an area` : `${name} moved to ${folderLabel(dir)}${
-    areaOff(cardAt(moved.path) ?? card) ? ". This area is off, so the card is off too until you turn the area on" : ""}`);
+  // Moving a card can rewrite its header: that is not a change made by someone else.
+  for (const path of upToDate) { const card = cardAt(path); if (card) drafts.get(path)!.hash = card.hash; }
+  renderActions();
+}
+
+async function move(path: string, to: string) {
+  const card = cardAt(path);
+  if (!card || placeOf(path) === to) return;
+  const { path: now, moved } = await api<Placed>("move", { path, hash: card.hash, to });
+  reveal(now);
+  await follow(moved);
+  const by = offBy(now);
+  toast(to === DRAFTS ? `${nameAt(now)} is now a draft: it is exported as disabled`
+    : `${nameAt(now)} moved to ${placeName(to)}${by ? `. ${nameOf(by)} is off, so this card is off too until you turn it on` : ""}`);
 }
 
 /** The card's own switch. A draft is always off. */
 const isEnabled = (card: CardView) => !isDraft(card.path) && card.meta.enabled !== false;
-/** Whether a place is off because of its area, whatever its own switch. */
-const areaOff = (card: CardView) => {
-  const area = isPoi(card.path) ? cardAt(`${areaOf(card.path)}/_index.md`) : undefined;
-  return area !== undefined && !isEnabled(area);
-};
+/** The closest card that contains this one and is off, which turns it off too whatever its own switch. */
+const offBy = (path: string) => isDraft(path) ? undefined
+  : ancestorsOf(path).map(cardAt).find((c) => c !== undefined && !isEnabled(c));
 /** For the tree, where drafts have their own mark. */
-const isOff = (card: CardView) => !isDraft(card.path) && (!isEnabled(card) || areaOff(card));
-const placesOf = (card: CardView) => isArea(card.path)
-  ? state.cards.filter((c) => c.path !== card.path && c.path.startsWith(`${folderOf(card.path)}/`)) : [];
+const isOff = (card: CardView) => !isDraft(card.path) && (!isEnabled(card) || offBy(card.path) !== undefined);
 
 /** Turns a card on or off at once. Unsaved changes stay unsaved. A draft that is turned on goes to the inbox. */
 async function toggle(card: CardView) {
   if (isDraft(card.path)) {
-    await move(card.path, "_inbox");
+    await move(card.path, INBOX);
     return toast(`${nameOf(card)} is enabled. Moved to inbox`);
   }
   const { path, hash } = card, enabled = !isEnabled(card), draft = drafts.get(path);
@@ -249,8 +250,8 @@ async function toggle(card: CardView) {
   if (draft && now && draft.hash === hash) draft.hash = now.hash;
   if (openPath === path) renderEditor();
   renderTree();
-  const places = placesOf(card).length;
-  toast(places ? `${nameOf(card)} is ${enabled ? "on. Its places follow their own switch again" : `off, with its ${countOf(places, "place")}`}`
+  const inside = allInside(path).length;
+  toast(inside ? `${nameOf(card)} is ${enabled ? "on. What is inside follows its own switch again" : `off, with the ${countOf(inside, "card")} inside`}`
     : `${nameOf(card)} is ${enabled ? "on" : "off"}`);
 }
 
@@ -260,29 +261,26 @@ function enabledSwitch(card: CardView): HTMLElement {
   input.onchange = () => void attempt(async () => {
     try { await toggle(current(card)); } finally { const now = cardAt(card.path); if (now) input.checked = isEnabled(now); }
   });
-  return h("label", { className: `switch${areaOff(card) ? " overruled" : ""}`, title: isDraft(card.path) ? "Turn on: the draft goes to the inbox" : "Turn the entry on or off" }, "Enabled", input);
+  return h("label", { className: `switch${offBy(card.path) ? " overruled" : ""}`, title: isDraft(card.path) ? "Turn on: the draft goes to the inbox" : "Turn the entry on or off" }, "Enabled", input);
 }
 
 async function remove(card: CardView) {
-  const inside = placesOf(card);
+  const inside = allInside(card.path);
   const kept = "You can restore it from the trash can, at the bottom left.";
   const note = [card, ...inside].some((c) => c.meta.id)
     ? `${kept} JanitorAI knows these entries: you will be asked to confirm when copying the JSON.` : kept;
-  let placesTo: PlacesTo | undefined;
+  let insideTo: InsideTo | undefined;
   if (inside.length) {
-    placesTo = await choose<PlacesTo>(`Remove ${nameOf(card)}: what about its places?`, [
-      { label: "Move them to the inbox", value: "inbox" }, { label: "Remove them too", value: "trash", className: "remove" },
-    ], h("p", {}, `This area has ${countOf(inside.length, "place")}:`), messageList(inside.map(nameOf)), h("p", {}, note));
-    if (!placesTo) return;
+    insideTo = await choose<InsideTo>(`Remove ${nameOf(card)}: what about the cards inside?`, [
+      { label: isDraft(card.path) ? "Keep them as drafts" : "Move them to the inbox", value: "inbox" },
+      { label: "Remove them too", value: "trash", className: "remove" },
+    ], h("p", {}, `It contains ${countOf(inside.length, "card")}:`),
+      h("div", { className: "report" }, messageList(inside.map((c) => `${iconOf(c)} ${nameOf(c)}`))), h("p", {}, note));
+    if (!insideTo) return;
   } else if (!await choose(`Remove ${nameOf(card)}?`, [{ label: "Remove", value: true, className: "remove" }], h("p", {}, note))) return;
-  const { moved } = await api<{ moved: Record<string, string> }>("remove", { path: card.path, hash: current(card).hash, placesTo });
-  for (const { path } of [card, ...inside]) {
-    const draft = drafts.get(path), to = moved[path];
-    drafts.delete(path);
-    if (draft && to) drafts.set(to, draft);
-    if (openPath === path) openPath = to;
-  }
-  await refresh();
+  const { moved } = await api<{ moved: Moved }>("remove", { path: card.path, hash: current(card).hash, insideTo });
+  for (const { path } of [card, ...inside]) if (!moved[path]) drafts.delete(path);
+  await follow(moved);
 }
 
 function select(path: string) {
@@ -335,38 +333,33 @@ function schedulePreview() {
 
 // --- Tree ---
 
-const areaName = (area: string) => {
-  const index = cardAt(`${area}/_index.md`);
-  return index ? nameOf(index) : area.split("/").at(-1)!;
-};
+/** The name of a card, or of its folder when it has no card. */
+const nameAt = (path: string) => { const card = cardAt(path); return card ? nameOf(card) : insideOf(path).split("/").at(-1)!; };
 
 /** The world as the tree shows it: its card's name, or else the one in its settings. */
 const worldLabel = () => {
-  const card = cardAt(WORLD);
+  const card = cardAt(WORLD_CARD);
   return (card && nameOf(card).trim()) || state.name;
 };
 
-function folderLabel(dir: string): string {
-  const area = dir.endsWith("/poi") && areaOf(dir);
-  return area ? areaName(area) : { [AREAS]: "Locations, as an area", _inbox: "Inbox, to be sorted", [DRAFTS]: "Drafts" }[dir]
-    ?? (isSection(dir) ? sectionLabel(dir) : dir || "world");
+/** The name of a destination: a card, a section, the inbox or the drafts. */
+const placeName = (to: string) => isCardPath(to) ? nameAt(to)
+  : { [INBOX]: "Inbox, to be sorted", [DRAFTS]: "Drafts" }[to] ?? (to ? sectionType(to).label : "world");
+
+/** The name and icon of a section, or for a tag that this tool does not know, that tag. */
+function sectionType(dir: string): { icon: string; label: string } {
+  return sectionIn(dir) ?? typeOf(state.cards.filter((c) => folderOf(c.path) === dir).map(tagsOf).find((t) => t.length) ?? [dir]);
 }
 
-/** A type of card: a folder at the top of the world. */
-const isSection = (dir: string) => /^[^_/][^/]*$/.test(dir);
-
-/** The name of a section, or for a tag that this tool does not know, that tag. */
-function sectionLabel(dir: string): string {
-  const known = sectionIn(dir);
-  if (known) return known.label;
-  const tags = (state.cards.find((c) => folderOf(c.path) === dir)?.meta.tags ?? []) as string[];
-  const label = String(tags[mainTag(tags)] ?? dir);
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
+/** The sections of the world, in the order of the tree. */
+const sectionsShown = () => {
+  const rank = (dir: string) => { const i = SECTIONS.findIndex((s) => s.dir === dir); return i < 0 ? SECTIONS.length : i; };
+  return state.sections.toSorted((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+};
 
 /** Asks for a type of card and adds its section. */
 async function addSection() {
-  const missing = SECTIONS.filter((s) => s.dir !== CHARACTERS && s.dir !== AREAS && !state.folders.includes(s.dir));
+  const missing = SECTIONS.filter((s) => !state.sections.includes(s.dir));
   let chosen: string | undefined;
   await ask("Add a section", "Close",
     h("p", {}, missing.length ? "Each section is a type of card, with the tag of the same name on JanitorAI." : "All the sections are already there."),
@@ -385,45 +378,65 @@ async function removeSection(dir: string) {
 let dragged: string | undefined;
 const TREE_ITEMS = "#tree button, #tree .card";
 
-/** Folders closed in the tree, remembered by the browser for each world. */
+/** Cards and sections closed in the tree, remembered by the browser for each world. */
 const closed = {
   key: () => `closed:${state.root}`,
   read(): string[] { return JSON.parse(localStorage.getItem(this.key()) ?? "[]"); },
-  set(folder: string, isClosed: boolean) {
-    const others = this.read().filter((f) => f !== folder);
-    localStorage.setItem(this.key(), JSON.stringify(isClosed ? [...others, folder] : others));
+  write(places: string[]) { localStorage.setItem(this.key(), JSON.stringify(places)); },
+  set(place: string, isClosed: boolean) {
+    const others = this.read().filter((p) => p !== place);
+    this.write(isClosed ? [...others, place] : others);
   },
 };
 
 /** Makes a card visible in the tree. */
 function reveal(path: string) {
-  if (isPoi(path) && areaOf(path)) closed.set(areaOf(path)!, false);
+  for (const place of [topOf(path), ...ancestorsOf(path)]) closed.set(place, false);
+}
+
+/** What is directly in each destination, in the order of the tree. Folders of cards without their own card are there too. */
+function childrenByPlace(): Map<string, string[]> {
+  const paths = new Set(state.cards.flatMap((c) => (c.path === WORLD_CARD ? [] : [c.path, ...ancestorsOf(c.path)])));
+  const places = new Map<string, string[]>();
+  for (const path of paths) places.set(placeOf(path), [...(places.get(placeOf(path)) ?? []), path]);
+  const number = (path: string, field: string) => { const card = cardAt(path); return Number((card && value(card, field)) ?? Infinity); };
+  const compare = (a: number, b: number) => (a === b ? 0 : a - b);
+  const rank = (path: string) => { const card = cardAt(path); return card ? typeOf(tagsOf(card)).rank : 0; };
+  for (const [place, inside] of places) {
+    // As in the generated list. Elsewhere, there is no list: as in the lorebook.
+    const field = isCardPath(place) || place === LOCATIONS ? "rank" : "order";
+    inside.sort((a, b) => (isCardPath(place) ? rank(a) - rank(b) : 0) || compare(number(a, field), number(b, field)) || nameAt(a).localeCompare(nameAt(b)));
+  }
+  return places;
 }
 
 function cardButton(card: CardView): HTMLElement {
-  const own = preview.problems.filter((p) => p.path === card.path);
+  const own = preview.problems.filter((p) => p.path === card.path), by = offBy(card.path), world = card.path === WORLD_CARD;
   const level = own.some((p) => p.level === "error") ? "error" : own.length ? "warning" : undefined;
+  const isListed = parentOf(card.path) !== undefined || folderOf(card.path) === LOCATIONS;
   // Not a <button>: Firefox does not let users drag buttons.
   const button = h("div", {
     className: `card${isOff(card) ? " off" : ""}`,
-    title: card.path, draggable: isMovable(card.path), tabIndex: 0,
+    title: `${world ? worldLabel() : nameOf(card)}\n${card.path}`, draggable: !world, tabIndex: 0,
     onclick: () => select(card.path),
     onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(card.path); } },
     ondragstart: (e) => { dragged = card.path; e.dataTransfer!.effectAllowed = "move"; e.dataTransfer!.setData("text/plain", card.path); setTimeout(showTargets); },
     ondragend: () => { dragged = undefined; renderTree(); },
   },
-    h("span", { className: "label" }, card.path === WORLD ? worldLabel() : nameOf(card)),
+    !world && h("span", { className: "type", title: typeOf(tagsOf(card)).label }, iconOf(card)),
+    h("span", { className: "label" }, world ? worldLabel() : nameOf(card)),
     drafts.has(card.path) && h("span", { className: "mark" }, "unsaved"),
     isDraft(card.path) && h("span", { className: "mark", title: "Exported as disabled" }, "draft"),
-    isOff(card) && h("span", { className: "mark", title: areaOff(card) ? `Off because ${areaName(areaOf(card.path)!)} is off` : "Disabled" }, areaOff(card) ? "area off" : "off"),
-    isPoi(card.path) && !bodyOf(card).trim() && h("span", { className: "mark", title: "Only a line in the area's list" }, "list only"),
+    isOff(card) && h("span", { className: "mark", title: by ? `Off because ${nameOf(by)} is off` : "Disabled" }, by ? "parent off" : "off"),
+    isListed && !isOff(card) && !bodyOf(card).trim() && h("span", { className: "mark", title: "It has no text: only a line in a list" }, "list only"),
     level && h("span", { className: `mark ${level}`, title: own.map((p) => p.message).join("\n") }, level === "error" ? "error" : String(own.length)));
+  button.dataset.key = card.path;
   button.setAttribute("role", "button");
   button.setAttribute("aria-current", String(card.path === openPath));
   return button;
 }
 
-/** Stands for the card of the world or of an area that has none yet. Clicking it creates the card. */
+/** Stands for the card of the world or of a folder that has none yet. Clicking it creates the card. */
 const missingButton = (label: string, create: () => Promise<void>) =>
   h("button", { className: "card", title: `Describe ${label}`, onclick: () => void attempt(create) },
     h("span", { className: "label" }, label), h("span", { className: "mark" }, "no card yet"));
@@ -440,22 +453,25 @@ function toggleButton(folder: string, label: string, isOpen: boolean): HTMLEleme
   return button;
 }
 
-/** Whether the dragged card can go to `dir`: not where it already is, nor inside itself. */
-const canDrop = (dir: string) => dragged !== undefined && placeOf(dragged) !== dir && !(isArea(dragged) && dir.startsWith(`${folderOf(dragged)}/`));
+/** Whether the dragged card can go to `to`: not where it already is, nor inside itself. */
+const canDrop = (to: string) => dragged !== undefined && placeOf(dragged) !== to && to !== dragged && !isInside(to, dragged);
 
-/** Outlines the places where the dragged card can be dropped. */
+/** Shows where the dragged card can be dropped, and what moves with it. */
 function showTargets() {
   if (!dragged) return;
   $("tree").classList.add("dragging");
-  for (const el of document.querySelectorAll<HTMLElement>("#tree [data-dir]")) el.classList.toggle("target", canDrop(el.dataset.dir!));
+  for (const el of document.querySelectorAll<HTMLElement>("#tree [data-to]")) {
+    const to = el.dataset.to!;
+    el.classList.toggle("target", canDrop(to));
+    el.classList.toggle("moving", to === dragged || isInside(to, dragged));
+  }
 }
 
-/** Lets cards be dropped on `el` to move them to `dir`. */
-function dropTarget(el: HTMLElement, dir: string): HTMLElement {
-  if (!dir) return el;
-  el.dataset.dir = dir;
+/** Lets cards be dropped on `el` to move them to `to`. */
+function dropTarget(el: HTMLElement, to: string): HTMLElement {
+  el.dataset.to = to;
   el.ondragover = (e) => {
-    if (!canDrop(dir)) return;
+    if (!canDrop(to)) return;
     e.preventDefault();
     el.classList.add("drop");
   };
@@ -465,7 +481,7 @@ function dropTarget(el: HTMLElement, dir: string): HTMLElement {
     const path = dragged;
     dragged = undefined;
     renderTree();
-    if (path) void attempt(() => move(path, dir));
+    if (path) void attempt(() => move(path, to));
   };
   return el;
 }
@@ -474,73 +490,65 @@ function renderTree() {
   if (dragged) return; // rebuilding the tree would cancel the drag
   $("tree").classList.remove("dragging");
   const query = $<HTMLInputElement>("filter").value.trim().toLowerCase();
-  const visible = (c: CardView) => !query
-    || [nameOf(c), c.path, ...((value(c, "keys") as unknown[] | null) ?? [])].some((s) => String(s).toLowerCase().includes(query));
-  const position = (c: CardView | undefined, field: string) => Number((c && value(c, field)) ?? Infinity);
-  const compare = (a: number, b: number) => (a === b ? 0 : a - b);
-  const cardsIn = (dir: string) => {
-    const field = dir.endsWith("/poi") ? "rank" : "order";
-    return state.cards.filter((c) => folderOf(c.path) === dir && !isIndex(c.path) && visible(c))
-      .sort((a, b) => compare(position(a, field), position(b, field)) || nameOf(a).localeCompare(nameOf(b)));
+  const matches = (c: CardView) => [nameOf(c), c.path.split("/").at(-1)!, ...((value(c, "keys") as unknown[] | null) ?? [])]
+    .some((s) => String(s).toLowerCase().includes(query));
+  // A card that matches is shown with the ones that contain it.
+  const shown = new Set(query ? state.cards.filter(matches).flatMap((c) => [c.path, ...ancestorsOf(c.path)]) : []);
+  const places = childrenByPlace(), closedPlaces = new Set(closed.read());
+  const isOpen = (place: string) => query !== "" || !closedPlaces.has(place);
+  const cardsIn = (place: string) => (places.get(place) ?? []).filter((path) => !query || shown.has(path));
+  const inner = (paths: string[]) => paths.length > 0 && h("div", { className: "children" }, ...paths.map(node));
+  const closedCount = (place: string, count: number) => !isOpen(place) && count > 0 && h("span", { className: "mark count-inside" }, String(count));
+
+  const node = (path: string): HTMLElement => {
+    const card = cardAt(path), inside = cardsIn(path), open = isOpen(path);
+    const unreadable = state.invalid.some((i) => i.path === path);
+    return h("div", { className: "node" },
+      dropTarget(h("div", { className: "row-line" },
+        inside.length ? toggleButton(path, nameAt(path), open) : h("span", { className: "no-toggle" }),
+        card ? cardButton(card) : unreadable ? h("span", { className: "card" }, nameAt(path), h("span", { className: "mark error" }, "unreadable"))
+          : missingButton(nameAt(path), () => createMissing(path)),
+        closedCount(path, allInside(path).length),
+        card && addButton(`New card in ${nameAt(path)}`, () => createNew(path))), path),
+      open && inner(inside));
   };
-  const closedFolders = closed.read();
-  const isOpen = (folder: string) => Boolean(query) || !closedFolders.includes(folder);
 
   const group = (dir: string) => {
-    const cards = cardsIn(dir), label = folderLabel(dir);
+    const cards = cardsIn(dir), isSection = !dir.startsWith("_"), open = isOpen(dir);
     if (query && !cards.length) return [];
-    const icon = isSection(dir) ? sectionIn(dir)?.icon ?? "🏷️" : undefined;
-    const isRemovable = isSection(dir) && dir !== CHARACTERS && ![...state.cards, ...state.invalid].some((c) => c.path.startsWith(`${dir}/`));
-    return [dropTarget(h("div", { className: "group" },
-      h("div", { className: "row-line" }, h("h3", {}, icon ? `${icon} ${label}` : label),
+    const { icon, label } = isSection ? sectionType(dir) : { icon: "", label: placeName(dir) };
+    const isRemovable = isSection && dir !== CHARACTERS && dir !== LOCATIONS && ![...state.cards, ...state.invalid].some((c) => topOf(c.path) === dir);
+    return [h("div", { className: "group" },
+      dropTarget(h("div", { className: "row-line heading" },
+        cards.length ? toggleButton(dir, label, open) : h("span", { className: "no-toggle" }),
+        h("h3", {}, icon ? `${icon} ${label}` : label),
+        closedCount(dir, state.cards.filter((c) => topOf(c.path) === dir).length),
         isRemovable && h("button", { className: "icon", title: `Remove the empty section ${label}`, ariaLabel: `Remove the empty section ${label}`, onclick: () => void attempt(() => removeSection(dir)) }, "×"),
-        dir !== "" && dir !== "_inbox" && addButton(newCardTitle(dir), () => createNew("card", dir))),
-      dir === "_inbox" && h("p", { className: "hint" },
-        "Drag each card to Locations to make it an area, to an area to make it one of its places, or to another section. Or open it and change its Folder."),
-      dir === DRAFTS && cards.length > 0 && h("p", { className: "hint" }, `Exported as disabled: they never trigger. To publish one, drag it to a section or to an area.`),
-      h("div", { className: "children" }, ...cards.map(cardButton),
-        !cards.length && h("div", { className: "empty" }, dir === DRAFTS ? "Drag a card here to work on it" : "No card yet"))), dir)];
+        dir !== INBOX && addButton(newCardTitle(dir), () => createNew(dir))), dir),
+      dir === INBOX && open && h("p", { className: "hint" }, "These cards have no type yet. Drag each one to a section, or open it and choose its Type."),
+      dir === DRAFTS && open && cards.length > 0 && h("p", { className: "hint" }, "Exported as disabled: they never trigger. To publish one, drag it to a section or to a card."),
+      open && inner(cards),
+      !cards.length && h("div", { className: "empty" }, dir === DRAFTS ? "Drag a card here to work on it" : "No card yet"))];
   };
 
-  const area = (folder: string) => {
-    const index = cardAt(`${folder}/_index.md`), label = areaName(folder), cards = cardsIn(`${folder}/poi`), open = isOpen(folder);
-    if (query && !cards.length && !(index && visible(index))) return [];
-    return [dropTarget(h("div", { className: "group" },
-      h("div", { className: "row-line" },
-        toggleButton(folder, label, open),
-        index ? cardButton(index) : missingButton(label, () => createNew("area", folder)),
-        !open && cards.length > 0 && h("span", { className: "mark" }, String(cards.length)),
-        addButton(`New place in ${label}`, () => createNew("card", `${folder}/poi`))),
-      open && cards.length > 0 && h("div", { className: "children" }, ...cards.map(cardButton))), `${folder}/poi`)];
-  };
-
-  const areaFolders = [...new Set([...state.folders, ...state.cards.map((c) => c.path)].map(areaOf).filter((a) => a !== undefined))]
-    .sort((a, b) => compare(position(cardAt(`${a}/_index.md`), "rank"), position(cardAt(`${b}/_index.md`), "rank"))
-      || areaName(a).localeCompare(areaName(b)));
-  const world = cardAt(WORLD);
-  const shownAreas = areaFolders.flatMap(area);
-  const locations = query && !shownAreas.length ? [] : [h("div", { className: "group" },
-    dropTarget(h("div", { className: "row-line" }, h("h3", {}, `${sectionIn(AREAS)!.icon} ${sectionIn(AREAS)!.label}`),
-      addButton("New area", () => createNew("area"))), AREAS),
-    h("div", { className: "children" }, ...shownAreas,
-      !areaFolders.length && h("div", { className: "empty" }, "No area yet, add one with +"),
-      dropTarget(h("div", { className: "new-area" }, "Drop here to make it an area"), AREAS)))];
-  const rank = (dir: string) => { const i = SECTIONS.findIndex((s) => s.dir === dir); return i < 0 ? SECTIONS.length : i; };
-  const sections = state.folders.filter((f) => isSection(f) && f !== CHARACTERS && f !== AREAS)
-    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-  const worldGroup = h("div", { className: "group" },
+  const world = cardAt(WORLD_CARD), loose = cardsIn("");
+  const worldGroup = h("div", { className: "group world" },
     h("div", { className: "row-line heading" },
-      world ? cardButton(world) : missingButton(worldLabel(), () => createNew("world")),
+      world ? cardButton(world) : missingButton(worldLabel(), () => createWorldCard()),
       addButton("Add a section", addSection)),
-    h("div", { className: "children" }, ...group(CHARACTERS), ...locations, ...sections.flatMap(group)));
+    ...sectionsShown().flatMap(group));
 
-  const others = state.folders.filter((f) => f !== DRAFTS && !areaOf(f) && !isSection(f));
-  if (state.cards.some((c) => folderOf(c.path) === "" && !isIndex(c.path))) others.push("");
   const keyOf = (el: Element | null | undefined) => el instanceof HTMLElement ? el.dataset.key ?? el.title : "";
   const focused = keyOf(document.activeElement?.closest(TREE_ITEMS));
-  $("tree").replaceChildren(worldGroup, ...others.flatMap(group), ...group(DRAFTS),
+  $("tree").replaceChildren(worldGroup, ...(places.has(INBOX) ? group(INBOX) : []), ...group(DRAFTS),
+    ...(loose.length ? [h("div", { className: "group" }, h("p", { className: "hint" }, "Files outside any section:"), inner(loose))] : []),
     ...state.invalid.map((i) => h("div", { className: "group" },
       h("div", { className: "empty" }, h("span", { className: "mark error" }, "unreadable "), `${i.path}: ${i.message}`))));
+  const foldable = [...places.keys()].filter(Boolean), fold = $<HTMLButtonElement>("fold"), anyClosed = foldable.some((p) => closedPlaces.has(p));
+  fold.textContent = anyClosed ? "▸" : "▾";
+  fold.title = fold.ariaLabel = anyClosed ? "Open all" : "Close all";
+  fold.disabled = query !== "" || !foldable.length;
+  fold.onclick = () => { closed.write(anyClosed ? [] : foldable); renderTree(); };
   $("trash").replaceChildren(trashIcon(), h("span", { className: "label" }, "Trash can"),
     state.trash.length > 0 && h("span", { className: "mark" }, String(state.trash.length)) || "");
   $("trash").setAttribute("aria-current", String(trashOpen));
@@ -603,6 +611,7 @@ function tagInput(card: CardView, name: string, label: string, inherited?: strin
   input.oninput = () => { if (input.value.includes(",") && !input.value.trimStart().startsWith("/")) commit(); };
   input.onblur = () => { if (input.value.trim()) setTimeout(commit); };
   draw();
+  if (name === "tags") showTags = draw;
   return h("div", { className: "field" }, h("span", {}, label), box);
 }
 
@@ -617,6 +626,51 @@ function keptFields(card: CardView): HTMLElement | false {
     ...kept.map(([k, v]) => h("pre", {}, `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)));
 }
 
+/** The type of the open card, always up to date with its tags. */
+let showType = () => {};
+
+function typeInput(card: CardView): HTMLSelectElement {
+  const select = h("select"), key = (tag = "") => tag.trim().toLowerCase();
+  const mainOf = (c: CardView) => { const tags = tagsOf(c); return tags[mainTag(tags)] ?? ""; };
+  showType = () => {
+    const now = current(card), own = mainOf(now);
+    // The spelling already used in this world, for a tag as for its section.
+    const used = new Map(state.cards.map(mainOf).filter(Boolean).map((t) => [key(t), t]));
+    const others = [...new Set([...used.values(), own])].filter((t) => t && !SECTIONS.some((s) => sameTag(s.tag, t)));
+    select.replaceChildren(
+      ...(own ? [] : [h("option", { value: "" }, "Choose…")]),
+      ...SECTIONS.map((s) => h("option", { value: used.get(key(s.tag)) ?? s.tag }, `${s.icon} ${typeName(s.tag)}`)),
+      ...others.map((t) => h("option", { value: t }, `${typeOf([t]).icon} ${typeName(t)}`)));
+    select.value = [...select.options].find((o) => sameTag(o.value, own))?.value ?? "";
+  };
+  showType();
+  select.onchange = () => {
+    const now = current(card), next = withMainTag(tagsOf(now), select.value);
+    change(now, "tags", same(next, now.folderTags) ? null : next);
+    showTags();
+  };
+  return select;
+}
+/** Draws the tags of the open card again. */
+let showTags = () => {};
+
+/** Every place the card can go to: the sections, and any card that is not itself or inside it. */
+function placeInput(card: CardView): HTMLSelectElement {
+  const places = childrenByPlace();
+  const cardsIn = (place: string, depth: number): HTMLOptionElement[] => (places.get(place) ?? []).flatMap((path) => {
+    const inside = cardAt(path);
+    return path === card.path ? [] : [
+      h("option", { value: path, disabled: !inside }, `${"\u2003".repeat(depth)}${inside ? iconOf(inside) : ""} ${nameAt(path)}`), ...cardsIn(path, depth + 1)];
+  });
+  const select = h("select", {}, ...[...sectionsShown(), INBOX, DRAFTS].flatMap((dir) =>
+    [h("option", { value: dir }, dir.startsWith("_") ? placeName(dir) : `${placeName(dir)} (section)`), ...cardsIn(dir, 1)]));
+  select.value = placeOf(card.path);
+  select.onchange = () => void attempt(async () => {
+    try { await move(card.path, select.value); } finally { select.value = placeOf(openPath ?? card.path); }
+  });
+  return select;
+}
+
 function renderEditor() {
   const card = cardAt(openPath);
   formPath = openPath;
@@ -629,24 +683,16 @@ function renderEditor() {
     renderActions();
     return;
   }
-  const poi = isPoi(card.path), world = card.path === WORLD, area = isIndex(card.path) && !world;
-  const textLabel = poi ? "Text sent to the model (empty: only a line in the area's list)"
-    : world ? "Text sent to the model ({{areas}} becomes the list of areas)"
-    : area ? "Text sent to the model ({{pois}} becomes the list of its places)" : "Text sent to the model";
+  const world = card.path === WORLD_CARD, parent = parentOf(card.path), by = offBy(card.path);
+  const isListed = parent !== undefined || folderOf(card.path) === LOCATIONS;
+  const textLabel = world ? "Text sent to the model ({{children}} becomes the list of the locations)"
+    : allInside(card.path).length ? "Text sent to the model ({{children}} becomes the list of the cards inside)"
+    : parent ? "Text sent to the model (empty: only a line in the list of the card that contains it)" : "Text sent to the model";
   const body = h("textarea", { className: "body", value: bodyOf(card) });
   body.oninput = () => changeBody(current(card), body.value);
   const logic = h("select", { value: "" }, ...Object.entries(LOGIC_LABELS).map(([v, label]) => h("option", { value: v }, label)));
   logic.value = String(value(card, "logic") ?? "and_any");
   logic.onchange = () => change(current(card), "logic", logic.value === "and_any" ? null : logic.value);
-  const folder = h("select", {},
-    ...[...new Set([placeOf(card.path), CHARACTERS, AREAS, ...state.folders])].filter((f) => !area || areaOf(f) !== areaOf(card.path)).map((f) => h("option", { value: f }, folderLabel(f))));
-  folder.value = placeOf(card.path);
-  folder.disabled = !isMovable(card.path);
-  if (folder.disabled) folder.title = "This area has places: move them elsewhere first";
-  folder.onchange = () => void attempt(async () => {
-    try { await move(card.path, folder.value); } finally { folder.value = placeOf(openPath ?? card.path); }
-  });
-
   banner = h("div");
   actions = h("div", { className: "actions" });
   count = h("span", { className: "count" });
@@ -655,15 +701,16 @@ function renderEditor() {
     banner,
     h("div", { className: "card-tools" }, enabledSwitch(card),
       h("button", { className: "remove", title: "Remove", ariaLabel: "Remove", onclick: () => void attempt(() => remove(card)) }, trashIcon())),
-    isDraft(card.path) && h("p", { className: "hint" }, "Draft: exported as disabled, so it never triggers. Turn it on or change its folder to publish it."),
-    areaOff(card) && h("p", { className: "hint" }, `Off because its area, ${areaName(areaOf(card.path)!)}, is off. ${isEnabled(card)
-      ? "It comes back on with the area." : "It is also disabled itself, so it stays off when the area comes back on."}`),
+    isDraft(card.path) && h("p", { className: "hint" }, "Draft: exported as disabled, so it never triggers. Turn it on or change its place to publish it."),
+    by && h("p", { className: "hint" }, `Off because ${nameOf(by)}, which contains it, is off. ${isEnabled(card)
+      ? "It comes back on with it." : "It is also disabled itself, so it stays off when that one comes back on."}`),
     h("div", { className: "title" }, field("Name", textInput(card, "name", card.name))),
     h("div", { className: "row" },
-      !world && field("Folder", folder, "wide"),
+      !world && field("Type", typeInput(card)),
+      !world && field("Place in the tree", placeInput(card), "wide"),
       field("Position in the lorebook", numberInput(card, "order", "last"))),
-    (poi || area) && h("div", { className: "row" },
-      field(poi ? "Short description in the area's list" : "Short description in the world's list",
+    isListed && h("div", { className: "row" },
+      field(parent ? `Short description in the list of ${nameAt(parent)}` : "Short description in the world's list",
         textInput(card, "summary", "Without it, only the name is listed"), "wide"),
       field("Rank in the list", numberInput(card, "rank", "last"))),
     tagInput(card, "keys", "Keys that trigger the entry"),
@@ -682,7 +729,7 @@ function renderEditor() {
         field("Minimum messages", numberInput(card, "minMessages", "0"))),
       h("div", { className: "row" }, tagInput(card, "tags", "Tags", card.folderTags)),
       keptFields(card)),
-    h("details", { open: isIndex(card.path) }, h("summary", {}, "Text as the model gets it"), rendered),
+    h("details", { open: bodyOf(card).includes("{{children}}") }, h("summary", {}, "Text as the model gets it"), rendered),
     h("div", { className: "path" }, `world/${card.path}`, h("br"), `id: ${card.meta.id ?? "none yet, JanitorAI assigns it on upload"}`)));
   renderActions();
   renderCount();
@@ -702,8 +749,10 @@ function showTrash() {
 function renderTrash() {
   const origin = ({ path, kind }: Trashed) => {
     if (kind === "text") return "a version of its text that you did not keep during an import";
-    return path === WORLD ? "world" : isArea(path) ? "area" : isPoi(path) ? `place of ${areaName(areaOf(path)!)}`
-      : isDraft(path) ? "draft" : isSection(folderOf(path)) ? `in ${sectionLabel(folderOf(path))}` : "card";
+    const parent = parentOf(path);
+    const parentName = parent && (cardAt(parent) ? nameAt(parent) : state.trash.find((t) => t.path === parent)?.name ?? nameAt(parent));
+    return path === WORLD_CARD ? "world" : parentName ? `from ${parentName}` : isDraft(path) ? "draft"
+      : topOf(path).startsWith("_") || !topOf(path) ? "card" : `from ${sectionType(topOf(path)).label}`;
   };
   const date = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   $("editor").replaceChildren(h("div", { className: "form" },
@@ -711,18 +760,17 @@ function renderTrash() {
       h("button", { className: "remove", disabled: !state.trash.length, onclick: () => void attempt(empty) }, "Empty trash can")),
     h("p", { className: "hint" }, "Cards in the trash can are never exported."),
     h("div", {}, ...state.trash.map((t) => h("div", { className: "trashed" },
-      h("div", {}, t.name, h("small", {}, `${origin(t)}, removed ${date(t.removedAt)}`)),
+      h("div", {}, t.name, h("small", {}, `${origin(t)}${t.inside ? `, with ${countOf(t.inside, "card")} inside` : ""}, removed ${date(t.removedAt)}`)),
       t.kind === "card" && h("button", { ariaLabel: `Restore ${t.name}`, onclick: () => void attempt(() => restore(t)) }, "Restore"))),
       !state.trash.length && h("p", { className: "empty" }, "The trash can is empty."))));
 }
 
 async function restore(item: Trashed) {
-  const { path } = await api<{ path: string }>("restore", { file: item.file });
+  const { path } = await api<{ path: string }>("restore", { file: item.file, withInside: true });
   reveal(path);
   await refresh();
-  toast(path === item.path ? `${item.name} is back where it was`
-    : isDraft(path) ? `${item.name} is back in Drafts, as ${path.split("/").at(-1)}`
-    : `${item.name} is in the inbox: ${isPoi(item.path) ? "its area is gone" : "its place is taken"}`);
+  toast(path === item.path ? `${item.name} is back where it was${item.inside ? `, with ${countOf(item.inside, "card")} inside` : ""}`
+    : `${item.name} is in ${isDraft(path) ? "the drafts" : "the inbox"}: ${parentOf(item.path) && !cardAt(parentOf(item.path)) ? "the card that contained it is gone" : "its place is taken"}`);
 }
 
 async function empty() {
@@ -847,8 +895,8 @@ async function importFile(data: unknown, options: ImportOptions = {}): Promise<v
     if (!await ask("Some cards are in your trash can", "Continue",
       h("p", {}, "They are still on JanitorAI. Tick the ones to restore. The others stay in the trash can, and will be gone from JanitorAI once you paste your next export there."),
       h("div", { className: "report" }, ...boxes.map(({ t, box }) => h("label", { className: "checkbox" }, box, t.name))))) return;
-    // Areas first, so that their places go back to them.
-    const chosen = boxes.filter(({ box }) => box.checked).map(({ t }) => t).sort((a, b) => Number(isArea(b.path)) - Number(isArea(a.path)));
+    // From the top of the tree, so that each card finds the one that contained it.
+    const chosen = boxes.filter(({ box }) => box.checked).map(({ t }) => t).sort((a, b) => ancestorsOf(a.path).length - ancestorsOf(b.path).length);
     for (const t of chosen) await api("restore", { file: t.file });
     return importFile(data, { ...options, skipTrashed: true });
   }
@@ -896,19 +944,33 @@ async function importWorld() {
   });
 }
 
-const newCardTitle = (dir: string) => dir === CHARACTERS ? "New character" : dir === DRAFTS ? "New draft" : `New card in ${folderLabel(dir)}`;
+const newCardTitle = (to: string) => to === CHARACTERS ? "New character" : to === DRAFTS ? "New draft" : `New card in ${placeName(to)}`;
 
-/** Asks for a name, then creates and opens the card. `dir`: see NewCard. */
-async function createNew(kind: NewCard["kind"], dir?: string) {
-  const title = kind === "world" ? "Describe the world" : kind === "area" ? (dir ? `Describe ${areaName(dir)}` : "New area")
-    : dir!.endsWith("/poi") ? `New place in ${folderLabel(dir!)}` : newCardTitle(dir!);
-  const name = h("input", { required: true, autofocus: true, value: kind === "world" ? state.name : kind === "area" && dir ? areaName(dir) : "" });
-  if (!await ask(title, "Create", field("Name", name))) return;
-  const { path } = await api<{ path: string }>("create", { name: name.value, kind, dir } satisfies NewCard);
-  openPath = path;
+/** Opens a card that was just created. */
+async function open(created: Promise<{ path: string }>) {
+  openPath = (await created).path;
   trashOpen = false;
-  reveal(path);
+  reveal(openPath);
   await refresh();
+}
+
+/** Asks for a name, and inside a card for a type, then creates the card in `to`: a card, a section or the drafts. */
+async function createNew(to: string) {
+  const name = h("input", { required: true, autofocus: true });
+  const types = !isCardPath(to) ? [] : [...SECTIONS, ...state.sections.filter((dir) => !sectionIn(dir)).map((dir) => ({ dir, tag: sectionType(dir).label, icon: sectionType(dir).icon }))]
+    .map((s) => ({ ...s, radio: h("input", { type: "radio", name: "type", value: s.dir, required: true }) }));
+  if (!await ask(newCardTitle(to), "Create", field("Name", name),
+    types.length > 0 && h("fieldset", { className: "types" }, h("legend", {}, "Type"),
+      ...types.map((t) => h("label", {}, t.radio, `${t.icon} ${typeName(t.tag)}`))))) return;
+  const type = types.find((t) => t.radio.checked)?.dir;
+  await open(api("create", { name: name.value, to, type } satisfies NewCard));
+}
+
+const createMissing = (path: string) => open(api("create/missing", { path }));
+
+async function createWorldCard() {
+  const name = h("input", { required: true, autofocus: true, value: state.name });
+  if (await ask("Describe the world", "Create", field("Name", name))) await open(api("create/world", { name: name.value }));
 }
 
 // --- Worlds ---
@@ -1092,7 +1154,8 @@ window.addEventListener("beforeunload", (e) => { if (drafts.size) e.preventDefau
 
 async function openPage() {
   if (!worldRoot) return showHome();
-  try { await api<State>("state?opening"); }
+  let backup: string | undefined;
+  try { ({ backup } = await api<State>("state?opening")); }
   catch (e) {
     if (!(e instanceof ApiError)) throw e;
     await showHome();
@@ -1103,5 +1166,8 @@ async function openPage() {
   const events = new EventSource(`/api/events?world=${encodeURIComponent(worldRoot)}`);
   events.onmessage = () => { $("connection").textContent = ""; void attempt(() => refresh()); };
   events.onerror = () => { $("connection").textContent = "Lore Builder is not running anymore. Start it again to continue."; };
+  if (backup) await ask("Your world was converted", "OK",
+    h("p", {}, "Any card can now contain other cards. Your areas and their places are now ordinary locations, still inside each other, and their list is now written {{children}}. The ids did not change."),
+    h("p", {}, "A copy of the world as it was before is in:"), h("div", { className: "path" }, backup));
 }
 void attempt(openPage);

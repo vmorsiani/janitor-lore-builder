@@ -5,7 +5,7 @@ import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CardView, type Home, type Preview, type PreviewRequest, type State, WORLD_HEADER } from "./api.js";
 import { type Card, LoreError, parseCard, tokens } from "./core/card.js";
-import { addMissingLists, addSection, applyEdit, ConflictError, createCard, folders, moveCard, removeCard, removeSection, saveCard } from "./core/edit.js";
+import { addMissingLists, addSection, applyEdit, ConflictError, createCard, createMissingCard, createWorldCard, moveCard, removeCard, removeSection, saveCard, sections } from "./core/edit.js";
 import { build, ordered, render } from "./core/export.js";
 import { idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
@@ -13,6 +13,7 @@ import { lint } from "./core/lint.js";
 import { simulate } from "./core/sim.js";
 import { emptyTrash, listTrash, restoreCard } from "./core/trash.js";
 import { hash, Universe } from "./core/universe.js";
+import { upgrade } from "./core/upgrade.js";
 import { createWorld, defaultFolder, listFolder, openWorld, RecentWorlds, saveSettings } from "./core/worlds.js";
 
 const LIB = fileURLToPath(new URL(".", import.meta.url));
@@ -24,6 +25,7 @@ const STATIC: Record<string, [file: string, type: string]> = {
   // imported by app.js
   "/core/diff.js": [join(LIB, "core", "diff.js"), "text/javascript"],
   "/core/sections.js": [join(LIB, "core", "sections.js"), "text/javascript"],
+  "/core/tree.js": [join(LIB, "core", "tree.js"), "text/javascript"],
   "/core/names.js": [join(LIB, "core", "names.js"), "text/javascript"],
 };
 const { version } = JSON.parse(readFileSync(join(LIB, "..", "package.json"), "utf8")) as { version: string };
@@ -43,7 +45,7 @@ function state(universe: Universe): State {
     }
   }
   const { name, maxTokens, genericKeys } = universe.config();
-  return { name, root: universe.root, maxTokens, genericKeys: [...genericKeys], cards, invalid, folders: folders(universe), trash: listTrash(universe) };
+  return { name, root: universe.root, maxTokens, genericKeys: [...genericKeys], cards, invalid, sections: sections(universe), trash: listTrash(universe) };
 }
 
 /** Checks and simulation, as if the open card's draft were saved. */
@@ -125,14 +127,16 @@ export function createLoreServer(recent = new RecentWorlds()) {
   };
   const worldActions: Record<string, (universe: Universe, b: any) => unknown> = {
     "/api/preview": preview,
-    "/api/save": (u, b) => ({ path: saveCard(u, b.path, b.hash, b.edit) }),
-    "/api/move": (u, b) => ({ path: moveCard(u, b.path, b.hash, b.dir) }),
-    "/api/remove": (u, b) => removeCard(u, b.path, b.hash, b.placesTo),
-    "/api/restore": (u, b) => ({ path: restoreCard(u, b.file) }),
+    "/api/save": (u, b) => saveCard(u, b.path, b.hash, b.edit),
+    "/api/move": (u, b) => moveCard(u, b.path, b.hash, b.to),
+    "/api/remove": (u, b) => removeCard(u, b.path, b.hash, b.insideTo),
+    "/api/restore": (u, b) => ({ path: restoreCard(u, b.file, b.withInside === true) }),
     "/api/empty-trash": (u) => { emptyTrash(u); return {}; },
     "/api/section/add": (u, b) => { addSection(u, b.dir); return {}; },
     "/api/section/remove": (u, b) => { removeSection(u, b.dir); return {}; },
     "/api/create": (u, b) => ({ path: createCard(u, b) }),
+    "/api/create/world": (u, b) => ({ path: createWorldCard(u, b.name) }),
+    "/api/create/missing": (u, b) => ({ path: createMissingCard(u, b.path) }),
     "/api/build": (u, b) => build(u, b.acceptIds === true),
     "/api/import": (u, b) => importJson(u, b.data, { acceptIds: b.acceptIds === true, keep: b.keep, skipTrashed: b.skipTrashed === true }),
     "/api/settings": (u, b) => { saveSettings(u, b); return {}; },
@@ -156,12 +160,14 @@ export function createLoreServer(recent = new RecentWorlds()) {
     if (path === "/api/home") return send(res, 200, home());
     if (path === "/api/state") {
       const universe = worldOf(req.headers[WORLD_HEADER]);
+      let backup: string | undefined;
       if (searchParams.has("opening")) {
+        backup = upgrade(universe);
         addMissingLists(universe);
         recent.add(universe.root);
       }
       const result = state(universe);
-      return send(res, 200, result);
+      return send(res, 200, backup ? { ...result, backup } : result);
     }
     if (path === "/api/events") {
       const universe = worldOf(encodeURIComponent(searchParams.get("world") ?? ""));

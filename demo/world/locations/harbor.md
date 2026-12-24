@@ -5,8 +5,7 @@ rank: 1
 summary: Crescent of wooden quays where the ferry lands
 keys: [harbor, quay, docks]
 ---
-Area: Harbor (Saltmere)
+Location: Harbor (Saltmere)
 Setting: A crescent of tarred wooden quays under the cliff, smelling of kelp and lamp oil. The ferry leaves at dawn and at dusk. Locals gather here to trade news as much as fish.
 
-Points of Interest:
-{{pois}}
+{{children}}

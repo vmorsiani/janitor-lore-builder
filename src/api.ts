@@ -37,8 +37,11 @@ export interface State {
   genericKeys: string[];
   cards: CardView[];
   invalid: { path: string; message: string }[];
-  folders: string[];
+  /** The folders of the sections. */
+  sections: string[];
   trash: Trashed[];
+  /** When the world was just converted to the current layout: the folder of the copy made before. */
+  backup?: string;
 }
 
 export interface PreviewRequest { text: string; path?: string; edit?: Edit }

@@ -3,3 +3,5 @@ name: Saltmere
 max_tokens: 300
 # Words too common in this world to be used as a key or an exclusion
 generic_keys: [island, sea, storm, boat, light]
+# How the cards are stored, used by the tool
+layout: 2

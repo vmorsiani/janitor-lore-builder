@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS, parseCard, formatCard } from "../core/card.js";
 import { diffWords } from "../core/diff.js";
-import { addMissingLists, addSection, ConflictError, createCard, folders, moveCard, removeCard, removeSection, saveCard, trashCard } from "../core/edit.js";
+import { addMissingLists, addSection, ConflictError, createCard, createMissingCard, createWorldCard, type InsideTo, moveCard, removeCard, removeSection, saveCard, sections } from "../core/edit.js";
 import { build } from "../core/export.js";
 import { importJson } from "../core/import.js";
 import { lint } from "../core/lint.js";
@@ -14,9 +14,11 @@ import { closest } from "../core/similar.js";
 import { simulate } from "../core/sim.js";
 import { emptyTrash, listTrash, restoreCard } from "../core/trash.js";
 import { hash, Universe } from "../core/universe.js";
+import { upgrade } from "../core/upgrade.js";
 
 const DEMO = fileURLToPath(new URL("../../demo", import.meta.url));
 const ODILE = "characters/odile-marsh.md";
+const HARBOR = "locations/harbor.md", BELL = "locations/harbor/drowned-bell.md", LOFT = "locations/harbor/net-loft.md";
 let dir: string, u: Universe;
 
 beforeEach(() => {
@@ -27,6 +29,7 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const exported = () => JSON.parse(build(u).json!) as Record<string, any>[];
+const move = (rel: string, to: string) => moveCard(u, rel, hash(u.read(rel)), to).path;
 /** What JanitorAI does on upload: entries without an id get one. */
 const uploaded = (): Record<string, any>[] => exported().map((e, i) => ({ id: `id-${i + 1}`, ...e }));
 const replace = (rel: string, from: string, to: string) => {
@@ -46,89 +49,139 @@ test("import of an export into an empty universe, then build, gives the same JSO
   assert.deepEqual(JSON.parse(build(other).json!), data.map((e) => Object.fromEntries(Object.entries(e).sort(([a], [b]) => (a < b ? -1 : 1)))));
 });
 
-test("build expands {{pois}} in rank order and skips cards without a text", () => {
-  const entries = exported();
-  assert.equal(entries.length, 6);
-  assert.match(entries[2]!.content, /- The Drowned Bell: .*\n- Net loft: /);
+test("build lists what is inside a card, by type then rank, and skips cards without a text", () => {
+  const entries = exported(), textOf = (name: string) => entries.find((e) => e.name === name)!.content as string;
+  assert.equal(entries.length, 8);
+  assert.match(textOf("Harbor"), /\n\nLocations:\n- The Drowned Bell: .*\n- Net loft: .*$/);
+  assert.match(textOf("Ferry Guild"), /\n\nCharacters:\n- Ines Corran: .*\nLocations:\n- Ticket booth: .*$/);
+  assert.match(textOf("Ines Corran"), /\n\nItems:\n- Cargo ledger: .*$/);
+  assert.deepEqual(entries.map((e) => e.tags[0]), ["character", "character", "location", "location", "location", "world", "faction", "character"]);
 });
 
-test("the world card lists its areas, has the world tag and survives an import", () => {
+test("with a single type, the line above the list is its heading", () => {
+  const listed = (body: string) => {
+    saveCard(u, HARBOR, hash(u.read(HARBOR)), { fields: {}, body });
+    return exported().find((e) => e.name === "Harbor")!.content.replace(/: .*/g, "");
+  };
+  assert.equal(listed("Shops:\n{{children}}\nEnd."), "Shops:\n- The Drowned Bell\n- Net loft\nEnd.");
+  createCard(u, { name: "Gulls", to: HARBOR, type: "factions" });
+  assert.equal(listed("Shops:\n{{children}}"), "Shops:\nLocations:\n- The Drowned Bell\n- Net loft\nFactions:\n- Gulls");
+});
+
+test("the world card lists its locations, has the world tag and survives an import", () => {
   const world = exported()[5]!;
   assert.deepEqual([world.name, world.tags], ["Saltmere", ["world"]]);
-  assert.match(world.content, /Areas:\n- Harbor: Crescent .*\n- Cliff-top: Windswept/);
+  assert.match(world.content, /\nLocations:\n- Harbor: Crescent .*\n- Cliff-top: Windswept.*$/);
   importJson(u, uploaded());
   assert.equal(importJson(u, exported()).messages.length, 0);
-  assert.match(u.read("_index.md"), /\{\{areas\}\}/);
+  assert.match(u.read("_index.md"), /\{\{children\}\}/);
   assert.doesNotMatch(u.read("_index.md"), /tags/);
 });
 
 test("a universe without a world card has the same export as before", () => {
   const before = exported();
   rmSync(u.file("_index.md"));
-  assert.deepEqual(exported(), before.slice(0, 5));
+  assert.deepEqual(exported().map((e) => [e.name, e.content]), before.filter((e) => e.name !== "Saltmere").map((e) => [e.name, e.content]));
 });
 
-test("areas: create, list by name without a summary, delete", () => {
-  const rel = createCard(u, { name: "Salt Flats", kind: "area" });
-  assert.equal(rel, "areas/salt-flats/_index.md");
-  assert.match(u.read(rel), /\nPoints of Interest:\n\{\{pois\}\}\n$/);
+test("create: in a section, or inside any card with a type", () => {
+  const flats = createCard(u, { name: "Salt Flats", to: "locations" });
+  assert.equal(flats, "locations/salt-flats.md");
+  assert.equal(cardNamed("Saltmere").rel, "_index.md");
   assert.match(exported().find((e) => e.name === "Saltmere")!.content, /\n- Salt Flats$/);
-  assert.throws(() => createCard(u, { name: "Again", kind: "world" }), /already exists/);
-  assert.throws(() => moveCard(u, rel, hash(u.read(rel)), "areas/salt-flats/poi"), /has places/);
-  assert.throws(() => moveCard(u, "_index.md", hash(u.read("_index.md")), "characters"), /cannot be moved/);
-  trashCard(u, rel, hash(u.read(rel)));
-  assert.ok(!existsSync(u.file("areas/salt-flats")));
-  trashCard(u, "areas/harbor/_index.md", hash(u.read("areas/harbor/_index.md")));
-  assert.ok(existsSync(u.file("areas/harbor/poi/net-loft.md")));
+  const lamp = createCard(u, { name: "Brass lamp", to: ODILE, type: "items" });
+  assert.equal(lamp, "characters/odile-marsh/brass-lamp.md");
+  assert.deepEqual(cardNamed("Brass lamp").tags, ["item"]);
+  assert.match(u.read(ODILE), /\n\n\{\{children\}\}\n$/);
+  assert.equal(createCard(u, { name: "Wick", to: lamp, type: "items" }), "characters/odile-marsh/brass-lamp/wick.md");
+  assert.throws(() => createWorldCard(u, "Again"), /already exists/);
+  assert.throws(() => createCard(u, { name: "x", to: "locations/nope.md" }), /cannot contain/);
+  assert.throws(() => createCard(u, { name: "x", to: "_index.md" }), /cannot contain/);
 });
 
-test("an imported card can become an area, a place or a character, and come back", () => {
-  importJson(u, [{ id: "x", name: "Salt Flats", content: "White.", key: ["flats"], priority: 1, insertion_order: 100 },
-    { id: "y", name: "Tide Clock", content: "Ticks.", key: ["clock"], priority: 2, insertion_order: 200 }]);
-  const move = (rel: string, to: string) => moveCard(u, rel, hash(u.read(rel)), to);
-  const text = u.read("_inbox/salt-flats.md");
-  const area = move("_inbox/salt-flats.md", "areas");
-  assert.equal(area, "areas/salt-flats/_index.md");
-  assert.equal(u.read(area), text);
-  const poi = move("_inbox/tide-clock.md", "areas/salt-flats/poi");
-  assert.equal(u.read(area), text + "\nPoints of Interest:\n{{pois}}\n");
-  assert.match(exported().find((e) => e.name === "Salt Flats")!.content, /^White\.\n\nPoints of Interest:\n- Tide Clock$/);
-  assert.throws(() => move(area, "characters"), /has places/);
-  assert.equal(move(poi, "characters"), "characters/tide-clock.md");
-  assert.equal(move(area, "areas"), area);
-  assert.equal(move(area, "_inbox"), "_inbox/salt-flats.md");
-  assert.ok(!existsSync(u.file("areas/salt-flats")));
-  createCard(u, { name: "Salt Flats", kind: "area" });
-  assert.throws(() => move("_inbox/salt-flats.md", "areas"), /already exists/);
+test("a card moves with everything inside it, and only a section changes its type", () => {
+  const before = exported();
+  const guild = "factions/ferry-guild.md", ines = "factions/ferry-guild/ines-corran.md";
+  assert.equal(move(HARBOR, ines), "factions/ferry-guild/ines-corran/harbor.md");
+  assert.deepEqual(["Harbor", "The Drowned Bell"].map((n) => cardNamed(n).tags), [["location"], ["location"]]);
+  assert.equal(cardNamed("The Drowned Bell").rel, "factions/ferry-guild/ines-corran/harbor/drowned-bell.md");
+  assert.ok(!existsSync(u.file("locations/harbor")));
+  assert.match(exported().find((e) => e.name === "Ines Corran")!.content, /Locations:\n- Harbor: .*\nItems:\n- Cargo/);
+
+  for (const to of [guild, ines, "factions/ferry-guild/ines-corran/harbor/drowned-bell.md"]) assert.throws(() => move(guild, to), /inside itself/);
+  assert.throws(() => move("_index.md", "characters"), /cannot be moved/);
+  assert.throws(() => move(guild, "_index.md"), /cannot contain/);
+
+  assert.equal(move(guild, ODILE), "characters/odile-marsh/ferry-guild.md");
+  assert.deepEqual(["Ferry Guild", "Ines Corran", "Harbor", "Cargo ledger"].map((n) => cardNamed(n).tags[0]), ["faction", "character", "location", "item"]);
+  move(cardNamed("Harbor").rel, "locations");
+  move(cardNamed("Ferry Guild").rel, "factions");
+  saveCard(u, ODILE, hash(u.read(ODILE)), { fields: {}, body: cardNamed("Odile Marsh").body.replace(/\s*\{\{children\}\}/, "") });
+  assert.deepEqual(exported(), before);
+  assert.doesNotMatch(u.read(HARBOR) + u.read(BELL), /tags/);
+
+  assert.equal(move(ines, "items"), "items/ines-corran.md"); // the section decides
+  assert.deepEqual(["Ines Corran", "Cargo ledger"].map((n) => cardNamed(n).tags), [["item"], ["item"]]);
 });
 
-test("an area with places always has their list, and nothing else changes", () => {
-  const rel = "areas/harbor/_index.md", before = u.read(rel);
+test("a name already taken in the new place gets a number, and does not mix what is inside", () => {
+  createCard(u, { name: "Harbor", to: "lore" });
+  createCard(u, { name: "Tide", to: "lore/harbor.md", type: "events" });
+  assert.equal(move("lore/harbor.md", "locations"), "locations/harbor-2.md");
+  assert.equal(cardNamed("Tide").rel, "locations/harbor-2/tide.md");
+  rmSync(u.file("locations/harbor-2.md")); // by hand
+  assert.match(lint(u.loadAll(), u.config()).map((p) => p.message).join(), /locations\/harbor-2\.md is missing/);
+  assert.equal(createMissingCard(u, "locations/harbor-2.md"), "locations/harbor-2.md");
+  assert.equal(cardNamed("harbor-2").tags[0], "location");
+  assert.throws(() => createMissingCard(u, "locations/other.md"), /invalid path/);
+});
+
+test("a card with cards inside always has their list, and nothing else changes", () => {
+  const before = u.read(HARBOR);
   addMissingLists(u);
-  assert.equal(u.read(rel), before);
-  saveCard(u, rel, hash(before), { fields: {}, body: "Quays." });
-  assert.match(u.read(rel), /\nQuays\.\n\nPoints of Interest:\n\{\{pois\}\}\n$/);
-  saveCard(u, rel, hash(u.read(rel)), { fields: {}, body: "" }); // only a line in the world's list
-  assert.doesNotMatch(u.read(rel), /pois/);
+  assert.equal(u.read(HARBOR), before);
+  saveCard(u, HARBOR, hash(before), { fields: {}, body: "Quays." });
+  assert.match(u.read(HARBOR), /\nQuays\.\n\n\{\{children\}\}\n$/);
+  saveCard(u, HARBOR, hash(u.read(HARBOR)), { fields: {}, body: "" }); // only a line in the world's list
+  assert.doesNotMatch(u.read(HARBOR), /children/);
 });
 
-test("removing an area removes its places or moves them to the inbox", () => {
-  const remove = (rel: string, placesTo?: "trash" | "inbox") => removeCard(u, rel, hash(u.read(rel)), placesTo);
-  createCard(u, { name: "Net loft", kind: "card", dir: "_inbox" });
-  assert.throws(() => remove("areas/harbor/_index.md"), /choose/);
-  assert.deepEqual(remove("areas/harbor/_index.md", "inbox").moved, {
-    "areas/harbor/poi/drowned-bell.md": "_inbox/drowned-bell.md", "areas/harbor/poi/net-loft.md": "_inbox/net-loft-2.md",
-  });
-  remove("areas/cliff-top/_index.md", "trash");
-  assert.deepEqual(u.paths().filter((p) => p.startsWith("areas/")), []);
-  assert.ok(!existsSync(u.file("areas/harbor")) && !existsSync(u.file("areas/cliff-top")));
+const remove = (rel: string, insideTo?: InsideTo) => removeCard(u, rel, hash(u.read(rel)), insideTo);
+
+test("removing a card removes what is inside or moves it to the inbox", () => {
+  createCard(u, { name: "Net loft", to: "_inbox" });
+  assert.throws(() => remove(HARBOR), /choose/);
+  assert.deepEqual(remove(HARBOR, "inbox").moved, { [BELL]: "_inbox/drowned-bell.md", [LOFT]: "_inbox/net-loft-2.md" });
+  assert.deepEqual(cardNamed("The Drowned Bell").tags, ["location"]);
+  remove("locations/cliff-top.md", "trash");
+  assert.deepEqual(u.paths().filter((p) => p.startsWith("locations/")), []);
+  assert.ok(!existsSync(u.file("locations/harbor")) && !existsSync(u.file("locations/cliff-top")));
   assert.deepEqual(remove(ODILE).moved, {});
+  remove("factions/ferry-guild.md", "inbox"); // what is deeper stays inside its own card
+  assert.equal(cardNamed("Cargo ledger").rel, "_inbox/ines-corran/cargo-ledger.md");
+  const draft = move("_inbox/ines-corran.md", "_drafts");
+  remove(draft, "inbox");
+  assert.equal(cardNamed("Cargo ledger").rel, "_drafts/cargo-ledger.md"); // never published by surprise
+});
+
+test("restoring a card brings back what was inside it", () => {
+  const before = u.paths(), files = before.map((p) => u.read(p)), guild = "factions/ferry-guild.md";
+  remove(guild, "trash");
+  const [item] = listTrash(u);
+  assert.deepEqual([item!.path, item!.inside, listTrash(u).length], [guild, 3, 4]);
+  restoreCard(u, item!.file, true);
+  assert.deepEqual([u.paths(), u.paths().map((p) => u.read(p)), listTrash(u)], [before, files, []]);
+
+  remove(guild, "trash");
+  createCard(u, { name: "Ferry Guild", to: "factions" });
+  assert.equal(restoreCard(u, listTrash(u)[0]!.file, true), "_inbox/ferry-guild.md"); // its place is taken
+  assert.deepEqual(["Cargo ledger", "Ines Corran"].map((n) => cardNamed(n).rel), ["_inbox/ferry-guild/ines-corran/cargo-ledger.md", "_inbox/ferry-guild/ines-corran.md"]);
+  assert.deepEqual(u.loadAll().find((c) => c.rel === "_inbox/ferry-guild.md")!.tags, ["faction"]);
 });
 
 test("trash can: list, restore in place or in the inbox, empty", () => {
-  const remove = (rel: string, placesTo?: "trash" | "inbox") => removeCard(u, rel, hash(u.read(rel)), placesTo);
   const restore = (path: string) => restoreCard(u, listTrash(u).find((t) => t.path === path)!.file);
-  const odile = u.read(ODILE), harbor = "areas/harbor/_index.md", bell = "areas/harbor/poi/drowned-bell.md";
+  const odile = u.read(ODILE), harbor = HARBOR, bell = BELL;
   remove(ODILE);
   assert.deepEqual(listTrash(u).map((t) => [t.name, t.path, t.kind]), [["Odile Marsh", ODILE, "card"]]);
   assert.ok(Math.abs(listTrash(u)[0]!.removedAt - Date.now()) < 60_000);
@@ -138,15 +191,15 @@ test("trash can: list, restore in place or in the inbox, empty", () => {
   assert.deepEqual(readdirSync(u.trash), []);
 
   remove(harbor, "trash");
-  assert.equal(restore("areas/harbor/poi/net-loft.md"), "_inbox/net-loft.md"); // its area is gone
+  assert.equal(restore("locations/harbor/net-loft.md"), "_inbox/net-loft.md"); // the card around it is gone
   assert.equal(restore(harbor), harbor);
   assert.equal(restore(bell), bell);
   remove(ODILE);
-  createCard(u, { name: "Odile Marsh", kind: "card", dir: "characters" });
+  createCard(u, { name: "Odile Marsh", to: "characters" });
   assert.equal(restore(ODILE), "_inbox/odile-marsh.md"); // its place is taken
-  const draft = createCard(u, { name: "Tide clock", kind: "card", dir: "_drafts" });
+  const draft = createCard(u, { name: "Tide clock", to: "_drafts" });
   remove(draft);
-  createCard(u, { name: "Tide clock", kind: "card", dir: "_drafts" });
+  createCard(u, { name: "Tide clock", to: "_drafts" });
   assert.equal(restore(draft), "_drafts/tide-clock-2.md"); // never published by surprise
   assert.throws(() => restoreCard(u, "../world/_index.md"), /no longer/);
   remove(bell);
@@ -174,14 +227,12 @@ test("import asks about the entries whose card is in the trash can", () => {
   assert.equal(importJson(u, data).created, 1); // nothing left to restore: back in the inbox
 });
 
-const move = (rel: string, to: string) => moveCard(u, rel, hash(u.read(rel)), to);
-
 test("drafts are exported as disabled, and are not checked", () => {
-  const rel = createCard(u, { name: "Tide clock", kind: "card", dir: "_drafts" }), before = exported();
+  const rel = createCard(u, { name: "Tide clock", to: "_drafts" }), before = exported();
   saveCard(u, rel, hash(u.read(rel)), { fields: { keys: [] }, body: "Unfinished." });
   const after = exported(), r = build(u);
   assert.deepEqual(after.slice(0, -1), before);
-  assert.deepEqual([after.at(-1)!.name, after.at(-1)!.enabled, r.count, r.disabled], ["Tide clock", false, 7, 1]);
+  assert.deepEqual([after.at(-1)!.name, after.at(-1)!.enabled, r.count, r.disabled], ["Tide clock", false, 9, 1]);
   assert.deepEqual(lint(u.loadAll(), u.config()), []);
   saveCard(u, rel, hash(u.read(rel)), { fields: { keys: ["tide clock"] } });
   assert.equal(simulate("the tide clock", u.loadAll()).total, 0);
@@ -225,11 +276,10 @@ test("a draft enabled on JanitorAI: asks whether to publish it", () => {
   assert.deepEqual(exported(), data);
 });
 
-const HARBOR = "areas/harbor/_index.md", BELL = "areas/harbor/poi/drowned-bell.md", LOFT = "areas/harbor/poi/net-loft.md";
 const turn = (rel: string, enabled: boolean) => saveCard(u, rel, hash(u.read(rel)), { fields: { enabled } });
 const enabledIn = (data: Record<string, any>[], name: string) => data.find((e) => e.name === name)!.enabled;
 
-test("a disabled card leaves the lists, and an area turns off its places but not their own switch", () => {
+test("a disabled card leaves the lists, and turns off what is inside at any depth but not its own switch", () => {
   saveCard(u, LOFT, hash(u.read(LOFT)), { fields: { keys: ["loft"] }, body: "An attic." });
   turn(LOFT, false);
   assert.doesNotMatch(exported().find((e) => e.name === "Harbor")!.content, /Net loft/);
@@ -239,23 +289,29 @@ test("a disabled card leaves the lists, and an area turns off its places but not
   assert.deepEqual(["Harbor", "The Drowned Bell", "Net loft", "Odile Marsh"].map((n) => enabledIn(off, n)), [false, false, false, true]);
   assert.doesNotMatch(off.find((e) => e.name === "Saltmere")!.content, /Harbor/);
   assert.equal(simulate("the drowned bell", u.loadAll()).total, 0);
-  const draft = createCard(u, { name: "Tide clock", kind: "card", dir: "_drafts" });
+  const draft = createCard(u, { name: "Tide clock", to: "_drafts" });
   saveCard(u, draft, hash(u.read(draft)), { fields: {}, body: "Ticks." });
-  move(draft, "areas/harbor/poi");
+  move(draft, HARBOR);
   assert.equal(enabledIn(exported(), "Tide clock"), false);
   turn(HARBOR, true);
   assert.deepEqual([BELL, LOFT].map((p) => u.read(p)), files);
   const on = exported();
   assert.deepEqual(["Harbor", "The Drowned Bell", "Net loft", "Tide clock"].map((n) => enabledIn(on, n)), [true, true, false, true]);
+
+  turn("factions/ferry-guild.md", false);
+  const book = createCard(u, { name: "Poem", to: "factions/ferry-guild/ines-corran/cargo-ledger.md", type: "lore" });
+  saveCard(u, book, hash(u.read(book)), { fields: {}, body: "Rhymes." });
+  assert.deepEqual(["Ferry Guild", "Ines Corran", "Poem", "Harbor"].map((n) => enabledIn(exported(), n)), [false, false, false, true]);
+  assert.ok(cardNamed("Ines Corran").enabled);
 });
 
-test("places of a removed area that was off do not come back on in the inbox", () => {
+test("what was inside a removed card that was off does not come back on in the inbox", () => {
   turn(HARBOR, false);
   removeCard(u, HARBOR, hash(u.read(HARBOR)), "inbox");
   assert.equal(enabledIn(exported(), "The Drowned Bell"), false);
 });
 
-test("import: a place that is off because of its area keeps its own switch", () => {
+test("import: a card that is off because of the one around it keeps its own switch", () => {
   importJson(u, uploaded());
   const on = exported();
   turn(HARBOR, false);
@@ -263,14 +319,14 @@ test("import: a place that is off because of its area keeps its own switch", () 
   let r = importJson(u, off);
   assert.deepEqual([r.conflicts, r.updated, r.messages, u.read(BELL)], [[], 0, [], bell]);
 
-  online(off, "The Drowned Bell", (e) => { e.enabled = true; }); // its area is still off there: only told
+  online(off, "The Drowned Bell", (e) => { e.enabled = true; }); // Harbor is still off there: only told
   r = importJson(u, off);
   assert.deepEqual([r.conflicts, u.read(BELL)], [[], bell]);
-  assert.match(r.messages.join(), /its area "Harbor" is off here/);
+  assert.match(r.messages.join(), /"Harbor", which contains it, is off here/);
   online(off, "The Drowned Bell", (e) => { e.enabled = false; });
   importJson(u, off);
 
-  online(off, "Harbor", (e) => { e.enabled = true; }); // turned on there: its places follow
+  online(off, "Harbor", (e) => { e.enabled = true; }); // turned on there: what is inside follows
   r = importJson(u, off);
   assert.deepEqual([r.conflicts, u.read(BELL)], [[], bell]);
   assert.deepEqual(exported().map((e) => e.enabled), on.map((e) => e.enabled));
@@ -309,7 +365,7 @@ test("import: a new card goes to the section of its main tag", () => {
   const data = uploaded();
   const add = (name: string, tags?: string[]) => data.push({ id: `new-${name}`, name, tags, content: "Text.", key: [name], priority: data.length + 1, insertion_order: 100 * (data.length + 1) });
   add("Gulls", ["faction", "character"]);
-  add("Compass", ["Item"]);
+  add("Compass", ["Magic"]);
   add("Oath", ["important", "lore"]);
   add("Star", ["important"]);
   add("Dream", ["Sea Omen"]);
@@ -317,17 +373,17 @@ test("import: a new card goes to the section of its main tag", () => {
   add("Loose");
   add("Tides", ["world"]);
   const r = importJson(u, data);
-  assert.deepEqual([r.errors, r.conflicts, r.created, r.toSort], [[], [], 8, 2]);
+  assert.deepEqual([r.errors, r.conflicts, r.created, r.toSort], [[], [], 8, 1]);
   assert.deepEqual(["Gulls", "Compass", "Oath", "Star", "Dream", "Cove", "Loose", "Tides"].map((n) => cardNamed(n).rel), [
-    "factions/gulls.md", "items/compass.md", "lore/oath.md", "important/star.md", "sea-omen/dream.md", "_inbox/cove.md", "_inbox/loose.md", "world/tides.md",
+    "factions/gulls.md", "magic/compass.md", "lore/oath.md", "important/star.md", "sea-omen/dream.md", "locations/cove.md", "_inbox/loose.md", "world/tides.md",
   ]);
   const out = exported();
   for (const e of data) assert.deepEqual(out.find((o) => o.name === e.name)!.tags, e.tags ?? [], e.name);
   assert.deepEqual(importJson(u, out).messages, []);
 
   // The spelling seen online is used for new cards, also for an unknown tag.
-  for (const [dir, tag] of [["items", "Item"], ["sea-omen", "Sea Omen"], ["events", "event"]] as const) {
-    const rel = createCard(u, { name: `Second ${dir}`, kind: "card", dir });
+  for (const [dir, tag] of [["magic", "Magic"], ["sea-omen", "Sea Omen"], ["events", "event"]] as const) {
+    const rel = createCard(u, { name: `Second ${dir}`, to: dir });
     assert.deepEqual(u.loadAll().find((c) => c.rel === rel)!.tags, [tag]);
   }
 });
@@ -340,9 +396,9 @@ test("moving a card to another section only changes its main tag", () => {
   assert.deepEqual(tags(), ["character", "secret"]);
   now = move(now, "_drafts");
   assert.deepEqual(tags(), ["character", "secret"]);
-  now = move(now, "areas/harbor/poi");
-  assert.deepEqual(tags(), ["location", "secret"]);
-  now = move(now, "areas/cliff-top/poi");
+  now = move(now, HARBOR);
+  assert.deepEqual(tags(), ["character", "secret"]);
+  now = move(now, "locations");
   assert.deepEqual(tags(), ["location", "secret"]);
   now = move(now, "_inbox");
   assert.deepEqual(tags(), ["location", "secret"]);
@@ -351,21 +407,48 @@ test("moving a card to another section only changes its main tag", () => {
   assert.equal(u.read(ODILE), before);
 });
 
-test("a card follows its main tag when it is edited here or online, but not areas and places", () => {
-  assert.equal(saveCard(u, ODILE, hash(u.read(ODILE)), { fields: { tags: ["faction", "character"] } }), "factions/odile-marsh.md");
-  assert.equal(saveCard(u, BELL, hash(u.read(BELL)), { fields: { tags: ["character", "location"] } }), BELL);
+test("a card follows its main tag when it is edited here or online, but not a card inside another one", () => {
+  const save = (rel: string, tags: string[]) => saveCard(u, rel, hash(u.read(rel)), { fields: { tags } }).path;
+  createCard(u, { name: "Brass lamp", to: ODILE, type: "items" });
+  assert.equal(save(ODILE, ["faction", "character"]), "factions/odile-marsh.md");
+  assert.deepEqual([cardNamed("Brass lamp").rel, cardNamed("Brass lamp").tags], ["factions/odile-marsh/brass-lamp.md", ["item"]]);
+  assert.equal(save(BELL, ["character", "location"]), BELL);
   importJson(u, uploaded());
   const data = exported();
   online(data, "Odile Marsh", (e) => { e.tags = ["history"]; });
-  online(data, "Harbor", (e) => { e.tags = ["culture"]; });
+  online(data, "The Drowned Bell", (e) => { e.tags = ["culture"]; });
   const r = importJson(u, data);
-  assert.deepEqual([r.conflicts, cardNamed("Odile Marsh").rel, cardNamed("Harbor").rel], [[], "history/odile-marsh.md", HARBOR]);
-  assert.deepEqual(exported(), data);
+  assert.deepEqual([r.conflicts, cardNamed("Odile Marsh").rel, cardNamed("The Drowned Bell").rel], [[], "history/odile-marsh.md", BELL]);
+  assert.equal(cardNamed("Brass lamp").rel, "history/odile-marsh/brass-lamp.md");
+  const list = "Locations:\n- Net loft: Shared attic where fishers mend nets and settle disputes\nCulture:\n- The Drowned Bell: Inn built around a ship's bell, known for its eel pie";
+  assert.ok(exported().find((e) => e.name === "Harbor")!.content.endsWith(list));
+  assert.deepEqual(importJson(u, data).messages, []);
+});
+
+test("importing again never moves a card out of the tree", () => {
+  importJson(u, uploaded());
+  move(cardNamed("The Drowned Bell").rel, "factions/ferry-guild/ines-corran.md");
+  move("locations/cliff-top.md", HARBOR);
+  const before = u.paths(), data = exported();
+  const r = importJson(u, data);
+  assert.deepEqual([r.conflicts, r.updated, r.created, r.messages, u.paths()], [[], 0, 0, [], before]);
+});
+
+test("a draft published online comes with what is inside it, which stays off unless it is on there too", () => {
+  importJson(u, uploaded());
+  move("factions/ferry-guild.md", "_drafts");
+  const data = exported();
+  assert.deepEqual(["Ferry Guild", "Ines Corran"].map((n) => enabledIn(data, n)), [false, false]);
+  importJson(u, data);
+  online(data, "Ferry Guild", (e) => { e.enabled = true; });
+  importJson(u, data, { keep: "online" });
+  assert.equal(cardNamed("Ines Corran").rel, "_inbox/ferry-guild/ines-corran.md");
+  assert.deepEqual(["Ferry Guild", "Ines Corran"].map((n) => enabledIn(exported(), n)), [true, false]);
 });
 
 test("a card that waited in the inbox is sorted by the next import", () => {
   importJson(u, uploaded());
-  const data = exported(), rel = createCard(u, { name: "Gulls", kind: "card", dir: "_inbox" });
+  const data = exported(), rel = createCard(u, { name: "Gulls", to: "_inbox" });
   saveCard(u, rel, hash(u.read(rel)), { fields: {}, body: "Text." });
   data.push({ ...exported().at(-1)!, id: "new", tags: ["faction"] });
   assert.equal(importJson(u, data).created, 0);
@@ -373,16 +456,16 @@ test("a card that waited in the inbox is sorted by the next import", () => {
 });
 
 test("sections: add, remove when empty", () => {
-  addSection(u, "factions");
-  assert.ok(folders(u).includes("factions"));
-  const rel = createCard(u, { name: "Gulls", kind: "card", dir: "factions" });
-  assert.throws(() => removeSection(u, "factions"), /still has files/);
-  trashCard(u, rel, hash(u.read(rel)));
-  removeSection(u, "factions");
-  assert.ok(!folders(u).includes("factions"));
+  addSection(u, "events");
+  assert.ok(sections(u).includes("events"));
+  const rel = createCard(u, { name: "Gulls", to: "events" });
+  assert.throws(() => removeSection(u, "events"), /still has files/);
+  remove(rel);
+  removeSection(u, "events");
+  assert.ok(!sections(u).includes("events"));
   assert.equal(restoreCard(u, listTrash(u)[0]!.file), rel);
   for (const dir of ["../x", "nope"]) assert.throws(() => addSection(u, dir), /unknown/);
-  for (const dir of ["characters", "areas", "_drafts", "..", "."]) assert.throws(() => removeSection(u, dir), /cannot be removed/);
+  for (const dir of ["characters", "locations", "_drafts", "..", "."]) assert.throws(() => removeSection(u, dir), /cannot be removed/);
 });
 
 test("a card uploaded before it had an id, then turned into a draft, gets its id", () => {
@@ -438,12 +521,12 @@ test("the first import after an upload links the ids and brings the online edits
   online(data, "Harbor", (e) => { e.content = e.content.replace("dusk", "midnight"); });
   online(data, "Saltmere", (e) => { e.name = "Saltmere Isle"; e.content = "New. " + e.content; });
   const r = importJson(u, data);
-  assert.deepEqual([r.errors, r.conflicts, r.updated, r.created], [[], [], 6, 0]);
+  assert.deepEqual([r.errors, r.conflicts, r.updated, r.created], [[], [], 8, 0]);
   const odile = cardNamed("Odile Marsh");
   assert.deepEqual([odile.id, odile.meta.activationScript, odile.janitor], ["id-1", "return 1", { future: { a: 1 } }]);
   assert.match(odile.body, / More\.$/);
-  assert.match(cardNamed("Harbor").body, /midnight[\s\S]*\n\{\{pois\}\}$/);
-  assert.match(cardNamed("Saltmere Isle").body, /^New\.[\s\S]*\n\{\{areas\}\}$/);
+  assert.match(cardNamed("Harbor").body, /midnight[\s\S]*\n\{\{children\}\}$/);
+  assert.match(cardNamed("Saltmere Isle").body, /^New\.[\s\S]*\n\{\{children\}\}$/);
   assert.match(u.read("characters/bram-tillery.md"), /# "the last ferryman"/);
   assert.equal(u.loadAll().length, local.length);
   assert.deepEqual(exported().map((e) => e.content), data.map((e) => e.content));
@@ -502,15 +585,19 @@ test("a generated list edited online is asked for", () => {
   const [conflict] = importJson(u, data).conflicts;
   assert.match(conflict!.note!, /automatic list/);
   importJson(u, data, { keep: "local" });
-  assert.match(cardNamed("Harbor").body, /\{\{pois\}\}$/);
+  assert.match(cardNamed("Harbor").body, /\{\{children\}\}$/);
 });
 
 test("an empty list keeps its placeholder when the text changes online", () => {
-  const rel = createCard(u, { name: "Salt Flats", kind: "area" });
-  const data = uploaded();
-  online(data, "Salt Flats", (e) => { e.content = "White and silent.\n\n" + e.content; });
-  assert.deepEqual(importJson(u, data).conflicts, []);
-  assert.match(u.read(rel), /White and silent\.[\s\S]*Points of Interest:\n\{\{pois\}\}\n$/);
+  const rel = createCard(u, { name: "Salt Flats", to: "locations" }), save = (body: string) => saveCard(u, rel, hash(u.read(rel)), { fields: {}, body });
+  for (const [i, body] of ["Flat.\n\n{{children}}", "Shops:\n{{children}}\n\nEnd.", "Flat.\n\n{{children}}\n\nEnd."].entries()) {
+    save(body);
+    importJson(u, i ? exported() : uploaded());
+    const data = exported();
+    online(data, "Salt Flats", (e) => { e.content = `White ${i}.\n\n${e.content}`; });
+    assert.deepEqual(importJson(u, data).conflicts, []);
+    assert.equal(cardNamed("Salt Flats").body, `White ${i}.\n\n${body}`);
+  }
 });
 
 test("the order follows JanitorAI unless it only changed here", () => {
@@ -594,21 +681,21 @@ test("editing keeps the id, unknown order and comments; conflicts are refused", 
 });
 
 test("create, move and trash stay inside the universe", () => {
-  const rel = createCard(u, { name: "Tide Clock", kind: "card", dir: "areas/harbor/poi" });
-  assert.equal(rel, "areas/harbor/poi/tide-clock.md");
-  const h = hash(u.read(rel));
-  assert.throws(() => moveCard(u, rel, h, "../outside"), /invalid path/);
-  assert.throws(() => createCard(u, { name: "x", kind: "card", dir: "characters/../../.." }), /invalid path/);
-  const moved = moveCard(u, rel, h, "areas/cliff-top/poi");
+  const rel = createCard(u, { name: "Tide Clock", to: HARBOR, type: "items" }), h = hash(u.read(rel));
+  for (const to of ["../outside", "../outside.md", "characters/x", "characters/../../.."]) {
+    assert.throws(() => moveCard(u, rel, h, to), /invalid path/);
+    assert.throws(() => createCard(u, { name: "x", to }), /invalid path/);
+  }
+  const moved = move(rel, "locations/cliff-top.md");
   assert.ok(!existsSync(u.file(rel)) && existsSync(u.file(moved)));
-  const trashed = trashCard(u, moved, h);
-  assert.ok(!existsSync(u.file(moved)) && readFileSync(trashed, "utf8").includes("Tide Clock"));
+  remove(moved);
+  assert.ok(!existsSync(u.file(moved)) && readFileSync(join(u.trash, listTrash(u)[0]!.file), "utf8").includes("Tide Clock"));
 });
 
 test("an unreadable card is reported and the others still load", () => {
   writeFileSync(u.file("characters/broken.md"), "no header");
   const { cards, invalid } = u.load();
-  assert.equal(cards.length, 9);
+  assert.equal(cards.length, 13);
   assert.equal(invalid[0]!.path, "characters/broken.md");
   assert.throws(() => build(u), /broken\.md/);
 });
@@ -616,4 +703,61 @@ test("an unreadable card is reported and the others still load", () => {
 test("Windows line endings and a BOM are accepted", () => {
   const c = parseCard("a.md", "﻿---\r\nname: A\r\nkeys: [a]\r\n---\r\nText\r\n");
   assert.equal(formatCard(c), "---\nname: A\nkeys: [a]\n---\nText\n");
+});
+
+test("a world with areas and places is converted, after a copy, without changing its export", () => {
+  const old = join(dir, "old"), card = (path: string, head: string, body = "") => {
+    mkdirSync(dirname(join(old, "world", path)), { recursive: true });
+    writeFileSync(join(old, "world", path), `---\n${head}\n---\n${body}\n`);
+  };
+  card("_index.md", "name: Isle\nid: w\norder: 1\nkeys: [isle]", "World: Isle\n\nAreas: {{areas}}");
+  card("areas/north/_index.md", "name: North # kept\nid: a\norder: 2\nsummary: Cold\nkeys: [north]", "Cold.\n\nPoints of Interest:\n{{pois}}");
+  card("areas/north/poi/mill.md", "name: Mill\nid: b\norder: 3\nkeys: [mill]", "Turns.");
+  card("areas/north/poi/well.md", "name: Well\nsummary: Dry");
+  card("areas/south/_index.md", "name: South", "");
+  card("areas/ruins/poi/arch.md", "name: Arch");
+  card("characters/ana.md", "name: Ana\nid: c\norder: 4\nkeys: [ana]", "Walks.");
+  writeFileSync(join(old, "world.yaml"), "name: Isle # mine\n");
+  const entry = (id: string, name: string, tag: string, content: string, priority: number, key: string) => ({
+    ...DEFAULTS, id, name, content, tags: [tag], key: [key], keysRaw: key, keysecondary: [], keysecondaryRaw: "", selectiveLogic: 0, priority, insertion_order: priority * 100 });
+  const before = [
+    entry("w", "Isle", "world", "World: Isle\n\nAreas: - North: Cold\n- South", 1, "isle"),
+    entry("a", "North", "location", "Cold.\n\nPoints of Interest:\n- Mill\n- Well: Dry", 2, "north"),
+    entry("b", "Mill", "location", "Turns.", 3, "mill"), entry("c", "Ana", "character", "Walks.", 4, "ana"),
+  ];
+  const paths = ["_index.md", "areas/north/_index.md", "areas/north/poi/mill.md", "characters/ana.md"];
+  const lists = [{ "{{areas}}": "- North: Cold\n- South" }, { "{{pois}}": "- Mill\n- Well: Dry" }];
+  mkdirSync(join(old, "dist"));
+  writeFileSync(join(old, "dist", "ids.json"), JSON.stringify(Object.fromEntries(before.map((e, i) => [e.id, { name: e.name, path: paths[i] }]))));
+  writeFileSync(join(old, "dist", "sync.json"), JSON.stringify({
+    entries: Object.fromEntries(before.map((e, i) => [`k${i}`, { entry: e, path: paths[i], ...(lists[i] && { lists: lists[i] }) }])), snapshots: [["k0", "k1", "k2", "k3"]] }));
+  const trashed = join(old, ".trash", "2026-01-02T03-04-05-678Z", "areas", "north", "poi");
+  mkdirSync(trashed, { recursive: true });
+  writeFileSync(join(trashed, "barn.md"), "---\nname: Barn\n---\n");
+
+  u = new Universe(old);
+  const files = u.paths().map((p) => u.read(p)), backup = upgrade(u)!;
+  assert.deepEqual(u.paths(), ["_index.md", "characters/ana.md", "locations/north.md", "locations/north/mill.md", "locations/north/well.md", "locations/ruins/arch.md", "locations/south.md"]);
+  assert.ok(!existsSync(u.file("areas")));
+  assert.match(u.read("locations/north.md"), /name: North # kept/);
+  assert.deepEqual(exported().map((e) => e.content), before.map((e) => e.content));
+  assert.deepEqual(exported(), before.map((e) => Object.fromEntries(Object.entries(e).sort(([a], [b]) => (a < b ? -1 : 1)))));
+  before[1]!.content = before[1]!.content.replace("Cold.", "Colder.");
+  const r = importJson(u, before);
+  assert.deepEqual([r.errors, r.conflicts, r.updated, r.created], [[], [], 1, 0]);
+  assert.equal(cardNamed("North").body, "Colder.\n\nPoints of Interest:\n{{children}}");
+  assert.equal(restoreCard(u, listTrash(u)[0]!.file), "locations/north/barn.md");
+
+  const copy = new Universe(backup);
+  assert.deepEqual(copy.paths().map((p) => copy.read(p)), files);
+  assert.match(readFileSync(u.settings, "utf8"), /name: Isle # mine\nlayout: 2/);
+  assert.equal(upgrade(u), undefined);
+  // Nothing to convert: only marked, without a copy. Then a section that happens to be named "areas" is left alone.
+  const other = join(dir, "plain");
+  cpSync(join(dir, "world"), join(other, "world"), { recursive: true });
+  writeFileSync(join(other, "world.yaml"), "name: Plain\n");
+  u = new Universe(other);
+  assert.equal(upgrade(u), undefined);
+  imported("Zone", ["areas"]);
+  assert.deepEqual([upgrade(u), cardNamed("Zone").rel, existsSync(join(other, ".backup"))], [undefined, "areas/zone.md", false]);
 });

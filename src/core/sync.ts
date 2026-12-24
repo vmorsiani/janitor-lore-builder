@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { AREAS, type Card, type Meta, POIS } from "./card.js";
+import type { Card, Meta } from "./card.js";
 import { hash, type Universe, writeAtomic } from "./universe.js";
 
 /** An entry as it was exported or imported, to tell later which side changed. */
@@ -70,16 +70,20 @@ export const clean = (text: unknown) => String(text ?? "").replace(/\r\n?/g, "\n
  */
 export function restoreLists(text: string, lists: Record<string, string>, template: string): string | undefined {
   let result: string | undefined = clean(text);
-  for (const placeholder of [POIS, AREAS]) {
-    const list = lists[placeholder];
-    if (list === undefined) continue;
-    // Without a list, the only clue left is the line just above the placeholder.
-    const above = /([^\n]+)\n*$/.exec(template.slice(0, Math.max(0, template.indexOf(placeholder))))?.[1]?.trimEnd();
-    const wanted = list || above;
-    if (!wanted) return undefined;
-    const parts: string[] = `\n${result}\n`.split(`\n${wanted}\n`);
+  for (const [placeholder, list] of Object.entries(lists)) {
+    if (list) {
+      const parts: string[] = `\n${result}\n`.split(`\n${list}\n`);
+      if (parts.length !== 2) return undefined;
+      result = clean(parts.join(`\n${placeholder}\n`));
+      continue;
+    }
+    // Without a list, the only clue left is the line above the placeholder.
+    const [, above, gap] = /([^\n]+)(\n+)$/.exec(template.slice(0, Math.max(0, template.indexOf(placeholder)))) ?? [];
+    if (!above || !gap) return undefined;
+    const parts: string[] = `\n${result}\n`.split(`\n${above.trimEnd()}\n`);
     if (parts.length !== 2) return undefined;
-    result = clean(parts.join(list ? `\n${placeholder}\n` : `\n${wanted}\n${placeholder}\n`));
+    const after = parts[1]!.replace(new RegExp(`^\\n{0,${gap.length - 1}}`), "");
+    result = clean(`${parts[0]}\n${above.trimEnd()}${gap}${placeholder}${after}`);
   }
   return result;
 }

@@ -1,5 +1,5 @@
-import { AREAS, type Card, DEFAULTS, FRIENDLY, POIS, tokens } from "./card.js";
-import { areasOf, poisOf, render } from "./export.js";
+import { type Card, CHILDREN, DEFAULTS, FRIENDLY, tokens } from "./card.js";
+import { childrenOf, render } from "./export.js";
 import { closest } from "./similar.js";
 import type { Config } from "./universe.js";
 
@@ -24,7 +24,7 @@ export function lint(cards: Card[], config: Config): Problem[] {
     }
     if (c.isDraft) continue; // unfinished by nature
     if (!c.isEntry) {
-      if (!c.isPoi && !(c.isArea && c.summary)) warn("empty card, skipped by build");
+      if (!c.parent && !(c.isListed && c.summary)) warn("empty card, skipped by build");
       continue;
     }
     const squash = (s: string) => s.replace(/[\s,]+/g, "");
@@ -54,19 +54,16 @@ export function lint(cards: Card[], config: Config): Problem[] {
         if (config.genericKeys.has(k.toLowerCase())) warn(`very generic exclusion "${k}", it blocks the entry too often`);
       }
     }
-    if (c.isIndex && poisOf(c, cards).length && !c.body.includes(POIS)) {
-      warn(`there are POIs but ${POIS} is missing from the text`);
-    }
-    if (c.isWorld && areasOf(cards).length && !c.body.includes(AREAS)) {
-      warn(`there are areas but ${AREAS} is missing from the text`);
+    if (!c.body.includes(CHILDREN) && childrenOf(c, cards).length) {
+      warn(c.isWorld ? `there are locations but ${CHILDREN} is missing from the text` : `there are cards inside but ${CHILDREN} is missing from the text`);
     }
   }
   for (const [k, rels] of keyOwners) {
     if (rels.length > 1) problems.push({ level: "warning", message: `key "${k}" is shared: ${rels.join(", ")}` });
   }
   const paths = new Set(cards.map((c) => c.rel));
-  for (const area of new Set(cards.filter((c) => c.isPoi).map((c) => c.dir.replace(/\/?poi$/, "")))) {
-    if (!paths.has(`${area}/_index.md`)) problems.push({ level: "warning", message: `${area}: area without _index.md` });
+  for (const parent of new Set(cards.flatMap((c) => c.parent ?? []))) {
+    if (!paths.has(parent)) problems.push({ level: "warning", message: `${parent} is missing, but there are cards inside it` });
   }
   return problems;
 }

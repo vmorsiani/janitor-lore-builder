@@ -6,6 +6,7 @@
 - Local web editor: card tree with drag and drop, card editor, live checks and simulator, JSON import and copy.
 - Ready-to-run zips for Windows, macOS and Linux, built by GitHub Actions on each release.
 - Create, open, check and set up worlds from the page, without the command line.
+- A real tree: any card can contain cards of any type, at any depth.
 - Import merges edits made on JanitorAI with local ones, field by field, and asks when both changed.
 
 ## Next
@@ -13,7 +14,7 @@
 - Publish to npm, so that `npx` works without cloning.
 
 ## Later
-- Relations between cards (character, place, faction).
+- Relations between cards, across the tree.
 - Card generation and contradiction search through an LLM provider.
 
 ## Assumptions about JanitorAI

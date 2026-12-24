@@ -1,16 +1,16 @@
 /**
- * Sections: one folder of world/ for each type of card, that is for each JanitorAI tag. Also used by the page.
+ * Types of cards, that is JanitorAI tags. Each one has a section: a folder of world/. Also used by the page.
  * Only "character" and "location" were seen in an export. The other tags are written as JanitorAI's menu shows them,
  * in lower case. When an imported card has another spelling, it is kept and used for the next cards of its section.
  */
 export interface Section { dir: string; tag: string; label: string; icon: string }
 
 export const CHARACTERS = "characters";
-export const AREAS_DIR = "areas";
+export const LOCATIONS = "locations";
 
 export const SECTIONS: Section[] = [
   { dir: CHARACTERS, tag: "character", label: "Characters", icon: "👤" },
-  { dir: AREAS_DIR, tag: "location", label: "Locations", icon: "📍" },
+  { dir: LOCATIONS, tag: "location", label: "Locations", icon: "📍" },
   { dir: "items", tag: "item", label: "Items", icon: "🎒" },
   { dir: "lore", tag: "lore", label: "Lore", icon: "📜" },
   { dir: "events", tag: "event", label: "Events", icon: "⚡" },
@@ -40,4 +40,20 @@ const LABELS = ["important", "secret"];
 export function mainTag(tags: string[]): number {
   const first = tags.findIndex((t) => !LABELS.some((l) => sameTag(l, t)));
   return first >= 0 ? first : tags.length ? 0 : -1;
+}
+
+/** Tags with another main tag. The others stay. */
+export function withMainTag(tags: string[], tag: string): string[] {
+  const main = mainTag(tags);
+  if (main < 0) return [tag];
+  return sameTag(tags[main]!, tag) ? tags : tags.flatMap((t, i) => (i === main ? [tag] : sameTag(t, tag) ? [] : [t]));
+}
+
+/** How to show a card with these tags. `rank` sorts the types. */
+export function typeOf(tags: string[]): { icon: string; label: string; rank: number } {
+  const tag = tags[mainTag(tags)]?.trim();
+  if (!tag) return { icon: "📄", label: "Others", rank: all.length + 1 };
+  const section = sectionOf(tag);
+  return section ? { icon: section.icon, label: section.label, rank: all.indexOf(section) }
+    : { icon: "🏷️", label: tag.charAt(0).toUpperCase() + tag.slice(1), rank: all.length };
 }

@@ -1,13 +1,14 @@
-import { existsSync, mkdirSync, renameSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { Card, DEFAULTS, flat, LOGIC, LoreError, type Meta, sameValue, slug } from "./card.js";
-import { addMissingLists, fileByTag, freePath, sectionFor } from "./edit.js";
-import { areaCardOf, listsOf, ordered, render, toJson } from "./export.js";
+import { addMissingLists, fileByTag, freePath, type Moved, moveTree, sectionFor } from "./edit.js";
+import { listsOf, ordered, parentsOf, render, toJson } from "./export.js";
 import { idProblems } from "./ids.js";
 import { showProblem } from "./lint.js";
 import { sameTag } from "./sections.js";
 import { clean, type Known, knownAs, recordImport, restoreLists, type Snapshot, snapshots } from "./sync.js";
 import { listTrash, type Trashed } from "./trash.js";
+import { ancestorsOf, INBOX, insideOf, isInside, WORLD_CARD } from "./tree.js";
 import { hash, type Universe, writeAtomic } from "./universe.js";
 
 type Entry = Meta & { id: string };
@@ -135,7 +136,7 @@ export interface ImportResult {
   trashed: Trashed[];
   updated: number;
   created: number;
-  /** How many of the new cards are in the inbox: without a tag, or a location to place. */
+  /** How many of the new cards are in the inbox, because they have no tag. */
   toSort: number;
   messages: string[];
 }
@@ -229,17 +230,18 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
   const bases = likelyBases(history, pairs);
   const takeOrder = mergeOrder(pairs, cards, bases, regular, result.messages);
 
-  const toSave: Card[] = [], published = new Map<string, Entry>(), discarded: Conflict[] = [], imported = new Map<Entry, Known>();
+  const toSave: Card[] = [], published = new Set<string>(), discarded: Conflict[] = [], imported = new Map<Entry, Known>();
   const lastEnabled = (card: Card, e: Entry) => history.flatMap((s) => { const k = knownAs(s, card, e.id); return k ? [comparable(k.entry).enabled === true] : []; });
 
-  /** Whether the difference only comes from the area of a place, so that the place's own switch must not change. */
-  const isSettledByArea = (card: Card, e: Entry, online: boolean) => {
-    const area = areaCardOf(card, cards), areaOnline = area && data.find((x) => cardOf(x) === area);
-    if (!area) return false;
-    if (!online) return areaOnline?.enabled === false;
-    if (area.enabled || !card.enabled) return false;
-    if (lastEnabled(card, e).at(-1) === false && !(areaOnline && areaOnline.enabled !== false)) {
-      result.messages.push(`! ${card.rel}: it is on on JanitorAI, but its area "${area.name}" is off here, so it stays off`);
+  /** Whether the difference only comes from a card that contains this one, so that its own switch must not change. */
+  const isSettledByParent = (card: Card, e: Entry, online: boolean) => {
+    const isOnOnline = (c: Card) => data.find((x) => cardOf(x) === c)?.enabled;
+    const parents = parentsOf(card, cards), off = parents.filter((c) => !c.enabled);
+    if (!online) return parents.some((c) => isOnOnline(c) === false);
+    if (!off.length || !card.enabled) return false;
+    const blocking = off.find((c) => !isOnOnline(c));
+    if (blocking && lastEnabled(card, e).at(-1) === false) {
+      result.messages.push(`! ${card.rel}: it is on on JanitorAI, but "${blocking.name}", which contains it, is off here, so it stays off`);
     }
     return true;
   };
@@ -282,14 +284,14 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
     for (const field of Object.keys({ ...mine, ...theirs })) {
       if (sameValue(mine[field], theirs[field])) continue;
       const sides = { local: mine, online: theirs };
-      if (field === "enabled" && isSettledByArea(card, e, theirs.enabled === true)) continue;
+      if (field === "enabled" && isSettledByParent(card, e, theirs.enabled === true)) continue;
       const state = field === "enabled" ? enabledBase(card, e, theirs.enabled === true) : undefined;
       if (state?.keep) continue;
       const isBaseOf = (side: Side, k: Known) => state ? side === "local" : sameValue(comparable(k.entry)[field], sides[side][field]);
       const turnedOn = card.isDraft && field === "enabled", note = state?.note;
       if (!takeOnline(field, isBaseOf, mine[field], theirs[field], note)) continue;
       setField(meta, field, e, card);
-      if (turnedOn) published.set(card.rel, e);
+      if (turnedOn) published.add(card.rel);
     }
 
     const text = clean(e.content), last = known.at(-1);
@@ -317,22 +319,29 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
 
   const wasHere = new Set(history.flat().map((k) => k.entry.id).filter(Boolean));
   for (const card of toSave) universe.save(card);
-  for (const [draft, e] of published) {
-    const rel = freePath(universe, `_inbox/${draft.split("/").at(-1)!.replace(/\.md$/, "")}`);
-    mkdirSync(dirname(universe.file(rel)), { recursive: true });
-    renameSync(universe.file(draft), universe.file(rel));
-    imported.set(e, { ...imported.get(e)!, path: rel });
-    result.messages.push(`${draft}: published on JanitorAI, it is now ${rel}`);
+  /** Cards that moved are recorded where they are now. */
+  const follow = (moved: Moved) => {
+    for (const [e, known] of imported) if (known.path && moved[known.path]) imported.set(e, { ...known, path: moved[known.path] });
+  };
+  for (const draft of published) {
+    if (ancestorsOf(draft).some((p) => published.has(p))) continue; // it comes with the card that contains it
+    // What is inside a published draft and still off on JanitorAI must not come on with it.
+    for (const c of universe.loadAll()) {
+      if (isInside(c.rel, draft) && c.isEntry && !published.has(c.rel)) universe.save(new Card(c.rel, { ...c.meta, enabled: false }, c.body));
+    }
+    const target = freePath(universe, `${INBOX}/${insideOf(draft.split("/").at(-1)!)}`);
+    follow(moveTree(universe, draft, target));
+    result.messages.push(`${draft}: published on JanitorAI, it is now ${target}`);
   }
   result.updated = toSave.length;
   // A card follows its main tag when it changed online, or when it was still waiting in the inbox.
   const saved = new Map(toSave.map((c) => [c.rel, c]));
-  for (const [e, before] of pairs) {
+  for (const [, before] of pairs) {
     const card = saved.get(before.rel) ?? before;
-    if (published.has(card.rel) || (before.dir !== "_inbox" && sameValue(before.tags, card.tags))) continue;
-    const rel = fileByTag(universe, card);
-    if (rel === card.rel) continue;
-    imported.set(e, { ...imported.get(e)!, path: rel });
+    if (published.has(card.rel) || (before.dir !== INBOX && sameValue(before.tags, card.tags))) continue;
+    const moved = fileByTag(universe, card), rel = moved[card.rel];
+    if (!rel) continue;
+    follow(moved);
     result.messages.push(`${card.rel}: moved to ${rel}, for its tag`);
   }
   for (const [i, e] of data.entries()) {
@@ -346,10 +355,10 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
     const meta = metaOf(e, i + 1, regular);
     const tags = list(e.tags).map(String), dir = sectionFor(tags);
     // The world's own card is the only one with a fixed place. Other entries about the world have a section.
-    const rel = dir === "world" && sameTag(nameOf(e), universe.name) && !existsSync(universe.file("_index.md")) ? "_index.md"
+    const rel = dir === "world" && sameTag(nameOf(e), universe.name) && !existsSync(universe.file(WORLD_CARD)) ? WORLD_CARD
       : freePath(universe, `${dir}/${slug(nameOf(e))}`);
     if (tags.length && !sameValue(tags, new Card(rel, {}, "").folderTags)) meta.tags = e.tags;
-    if (dir === "_inbox") result.toSort++;
+    if (dir === INBOX) result.toSort++;
     universe.save(new Card(rel, meta, contentOf(e)));
     imported.set(e, { entry: e, path: rel });
     result.created++;
