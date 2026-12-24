@@ -16,8 +16,8 @@ LORE BUILDER
              or run ./start.sh in a terminal.
 
 3. Lore Builder opens in your browser. The first time, click "Create new
-   world". Keep the small window open while you work, and close it when you
-   are done.
+   world", or "Explore the demo world" to look around first. Keep the small
+   window open while you work, and close it when you are done.
 
 To bring your lorebook: copy its JSON in JanitorAI, then click "Import JSON"
 and paste it. To send it back, click "Copy JSON" and paste it

@@ -1073,6 +1073,10 @@ async function newWorld() {
   ], async () => openInPage((await api<{ root: string }>("world/create", { name: name.value, folder: folder.value })).root));
 }
 
+async function openDemo() {
+  openInPage((await api<{ root: string }>("world/demo", {})).root);
+}
+
 async function openWorld() {
   const home = await api<Home>("home");
   const folder = h("input", { required: true, placeholder: "Select a world below, or paste the path of its folder" });
@@ -1169,7 +1173,7 @@ function renderMenu(recent: WorldInfo[]) {
   }, h("span", {}, label), note && h("span", { className: "mark" }, note));
   const others = recent.filter((w) => w.root !== state.root);
   $("menu").replaceChildren(
-    item("New world…", newWorld), item("Open world…", openWorld),
+    item("New world…", newWorld), item("Open world…", openWorld), item("Explore the demo world", openDemo),
     ...(!worldOpen() ? [] : [
       h("h3", {}, state.name),
       item("Check world", checkWorld, problemSummary()), item("World settings…", worldSettings), item("Back up world", backUpWorld), item("Restore backup…", restoreWorld),
@@ -1198,6 +1202,8 @@ async function showHome() {
     h("p", {}, "Write your JanitorAI lorebook card by card. Everything stays in a folder on your computer."),
     h("button", { className: "primary big", onclick: () => void attempt(newWorld) }, "Create new world"),
     h("button", { className: "big", onclick: () => void attempt(openWorld) }, "Open existing world"),
+    h("button", { className: "big", onclick: () => void attempt(openDemo) }, "Explore the demo world",
+      h("small", {}, "A small finished world. You get your own copy, so try anything.")),
     ...(recent.length ? [h("h3", {}, "Recent worlds")] : []),
     ...recent.map((w) => h("button", { className: "recent", onclick: () => openInPage(w.root) }, w.name,
       h("small", {}, `${editedOn(w)} · ${w.root}`))));

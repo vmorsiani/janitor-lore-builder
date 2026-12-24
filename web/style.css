@@ -49,9 +49,10 @@ body.no-world .needs-world { display: none; }
 #home p { margin: 0 0 8px; color: var(--muted); }
 #home h3 { font-size: 13px; color: var(--muted); margin-top: 16px; }
 #home .big { padding: 14px; font-size: 16px; }
+#home .big small { margin-top: 4px; font-size: 12px; }
 .recent { display: block; width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .report .recent { margin-bottom: 6px; }
-.recent small { display: block; color: var(--muted); }
+.recent small, #home .big small { display: block; color: var(--muted); }
 
 .with-button { display: flex; gap: 6px; }
 .with-button input { flex: 1; min-width: 0; }

@@ -70,6 +70,8 @@ jobs:
           folder=$(curl -sf http://localhost:4545/api/home | jq '.defaultFolder + .separator + "Try me"')
           curl -sf http://localhost:4545/api/world/create -H "Content-Type: application/json" -d "{\"name\": \"Try me\", \"folder\": $folder}"
           test -f ~/"world-builder/Try me/world.yaml"
+          curl -sf http://localhost:4545/api/world/demo -H "Content-Type: application/json" -d "{}"
+          test -f ~/"world-builder/Saltmere demo/world/locations/harbor.md"
 
   publish:
     if: github.ref_type == 'tag'

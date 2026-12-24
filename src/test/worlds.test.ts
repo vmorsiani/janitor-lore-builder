@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { build } from "../core/export.js";
+import { lint } from "../core/lint.js";
 import { Universe } from "../core/universe.js";
 import { folderName } from "../core/names.js";
-import { createWorld, listFolder, openWorld, RecentWorlds, saveSettings } from "../core/worlds.js";
+import { createWorld, listFolder, openDemo, openWorld, RecentWorlds, saveSettings } from "../core/worlds.js";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lore-worlds-")); });
@@ -21,6 +22,19 @@ test("a new world has its settings and its world card, and can be exported at on
   assert.throws(() => createWorld("Other", join(dir, "new folder")), /already exists/);
   assert.throws(() => createWorld("x", "relative/path"), /full path/);
   assert.throws(() => createWorld(" ", join(dir, "x")), /a name/);
+});
+
+test("the demo opens as a copy, which keeps its changes", () => {
+  const root = openDemo(join(dir, "worlds")), u = new Universe(root), card = u.file("locations/harbor.md");
+  assert.deepEqual(readdirSync(join(dir, "worlds")), ["Saltmere demo"]);
+  assert.deepEqual(readdirSync(root).sort(), ["world", "world.yaml"]);
+  assert.equal(u.name, "Saltmere");
+  assert.deepEqual(lint(u.loadAll(), u.config()), []);
+  writeFileSync(card, "changed");
+  assert.equal(openDemo(join(dir, "worlds")), root);
+  assert.equal(readFileSync(card, "utf8"), "changed");
+  mkdirSync(join(dir, "other", "Saltmere demo"), { recursive: true });
+  assert.throws(() => openDemo(join(dir, "other")), /not a world/);
 });
 
 test("folder names are valid on every system", () => {

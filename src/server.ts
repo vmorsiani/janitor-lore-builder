@@ -15,7 +15,7 @@ import { simulate } from "./core/sim.js";
 import { emptyTrash, listTrash, restoreCard } from "./core/trash.js";
 import { hash, Universe } from "./core/universe.js";
 import { upgrade } from "./core/upgrade.js";
-import { createWorld, defaultFolder, listFolder, openWorld, RecentWorlds, saveSettings } from "./core/worlds.js";
+import { createWorld, defaultFolder, listFolder, openDemo, openWorld, RecentWorlds, saveSettings } from "./core/worlds.js";
 
 const LIB = fileURLToPath(new URL(".", import.meta.url));
 const WEB = join(LIB, "..", "web");
@@ -124,6 +124,7 @@ export function createLoreServer(recent = new RecentWorlds()) {
   const actions: Record<string, (b: any) => unknown> = {
     "/api/folder": (b) => listFolder(b.path),
     "/api/world/create": (b) => ({ root: createWorld(b.name, b.folder).root }),
+    "/api/world/demo": () => ({ root: openDemo() }),
     "/api/world/open": (b) => openWorld(b.path, b.newName),
   };
   const worldActions: Record<string, (universe: Universe, b: any) => unknown> = {

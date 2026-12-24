@@ -1,7 +1,8 @@
 /** Creating, finding and opening worlds. A folder is a world when it has a world.yaml. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseDocument, stringify } from "yaml";
 import { LoreError } from "./card.js";
 import { createWorldCard } from "./edit.js";
@@ -61,6 +62,22 @@ export function openWorld(path: string, newName?: string): Opened {
   }
   writeAtomic(universe.settings, worldFile(newName.trim())); // without a layout: the cards may have the former one
   return { root: universe.root };
+}
+
+const DEMO = fileURLToPath(new URL("../../demo", import.meta.url));
+
+/** Copies the demo world into `folder`, so that the original stays intact. A copy made before is kept as it is. Returns its folder. */
+export function openDemo(folder = defaultFolder()): string {
+  const copy = new Universe(join(folder, "Saltmere demo")), partial = `${copy.root}.partial`;
+  if (copy.exists()) return copy.root;
+  if (existsSync(copy.root)) throw new LoreError(`${copy.root} already exists and is not a world. Rename or remove it to get the demo.`);
+  const original = new Universe(DEMO);
+  if (!original.exists()) throw new LoreError("The demo world is missing from this copy of Lore Builder.");
+  rmSync(partial, { recursive: true, force: true });
+  cpSync(original.world, join(partial, "world"), { recursive: true });
+  cpSync(original.settings, join(partial, "world.yaml"));
+  renameSync(partial, copy.root); // last: an interrupted copy never looks complete
+  return copy.root;
 }
 
 /** Changes world.yaml, keeping its comments and any other field. */

@@ -35,7 +35,7 @@ The same tool from the command line:
 
 ## The editor
 
-The first time, choose **Create new world** or **Open existing world**. Later, the last world opens by itself. The menu under the world's name, at the top left, has everything else: new and recent worlds, a full check, the settings, import and copy.
+The first time, choose **Create new world** or **Open existing world**. **Explore the demo world** opens a small finished world, to see what the tool does: it is your own copy, in `world-builder/Saltmere demo` in your home folder, so try anything. Delete that folder to start the demo again. Later, the last world opens by itself. The menu under the world's name, at the top left, has everything else: new and recent worlds, a full check, the settings, import and copy.
 
 To start from an existing lorebook, create a world, then use **Import JSON**: paste the JSON from JanitorAI's `<>` view, or load a file. Each card goes to the section of its type, which is its JanitorAI tag. Cards without a tag arrive in the inbox, at the bottom of the tree. Then drag the cards into each other to build your tree. Texts and ids are not changed, except that a card gets an automatic list of what is inside it at the end, `{{children}}`, as soon as there is something. If its text already listed it by hand, remove that part.
 
