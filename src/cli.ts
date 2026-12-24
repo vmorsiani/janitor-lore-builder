@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { LoreError } from "./core/card.js";
 import { build } from "./core/export.js";
@@ -10,26 +8,22 @@ import { importJson } from "./core/import.js";
 import { lint, showProblem } from "./core/lint.js";
 import { simulate } from "./core/sim.js";
 import { Universe } from "./core/universe.js";
-import { serve } from "./server.js";
+import { start } from "./server.js";
 
 const HELP = `lore - manage a JanitorAI lorebook as files
 
-  lore start  [<universe>] [--no-open]           open the editor in the browser, on "My lorebook"
-                                                 in your home folder unless another one is given
-  lore edit   <universe> [--port 4545]           start the local web editor
-  lore check  <universe>                         consistency checks
-  lore build  <universe> [--accept-ids]          cards -> dist/lorebook.json
-  lore sim    <universe> "a message" | -f txt    which entries trigger?
-  lore import <universe> export.json [--accept-ids]
+  lore start  [<world>] [--port 4545] [--no-open]   open the editor in the browser
+  lore check  <world>                               consistency checks
+  lore build  <world> [--accept-ids]                cards -> dist/lorebook.json
+  lore sim    <world> "a message" | -f txt          which entries trigger?
+  lore import <world> export.json [--accept-ids]
 
-<universe> is the folder that contains world/.`;
+<world> is the folder that contains world.yaml. The editor can create one.`;
 
-function open(dir: string | undefined, mustExist = true): Universe {
+function open(dir: string | undefined): Universe {
   if (!dir) throw new LoreError(HELP);
   const universe = new Universe(dir);
-  if (!existsSync(mustExist ? universe.world : universe.root)) {
-    throw new LoreError(mustExist ? `No world/ folder in ${universe.root}` : `Folder not found: ${universe.root}`);
-  }
+  if (!universe.exists()) throw new LoreError(`${universe.root} is not a world: it has no world.yaml. Open it in the editor to add one.`);
   return universe;
 }
 
@@ -56,16 +50,10 @@ function main(): number {
   if (values.help || !command) { console.log(HELP); return 0; }
 
   switch (command) {
-    case "start":
-    case "edit": {
+    case "start": {
       const port = Number(values.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new LoreError(`Invalid port: ${values.port}`);
-      if (command === "edit") serve(open(dir), port);
-      else {
-        const universe = new Universe(dir ?? join(homedir(), "My lorebook"));
-        mkdirSync(universe.world, { recursive: true });
-        serve(universe, port, { openBrowser: !values["no-open"], tryNextPorts: true });
-      }
+      start(dir === undefined ? undefined : open(dir), port, !values["no-open"]);
       return 0;
     }
     case "check": {
@@ -98,7 +86,7 @@ function main(): number {
     }
     case "sim": {
       const text = values.file ? readInput(values.file) : rest.join(" ");
-      if (!text.trim()) throw new LoreError('Give a text: lore sim <universe> "a message"');
+      if (!text.trim()) throw new LoreError('Give a text: lore sim <world> "a message"');
       const { hits, total } = simulate(text, open(dir).loadAll());
       for (const h of hits) {
         const blocked = h.triggered ? "" : `  (secondary keys found: ${h.secondary.join(", ") || "none"})`;
@@ -109,11 +97,11 @@ function main(): number {
       return 0;
     }
     case "import": {
-      if (!rest[0]) throw new LoreError("Give the JSON to import: lore import <universe> export.json");
+      if (!rest[0]) throw new LoreError("Give the JSON to import: lore import <world> export.json");
       let data: unknown;
       try { data = JSON.parse(readInput(rest[0])); }
       catch (e) { throw e instanceof SyntaxError ? new LoreError(`${rest[0]}: invalid JSON (${e.message})`) : e; }
-      const r = importJson(open(dir, false), data, acceptIds);
+      const r = importJson(open(dir), data, acceptIds);
       if (r.errors.length) {
         printErrors(r.errors);
         if (r.needsAcceptIds) console.log(`If these id changes are intended: lore import ${dir} ${rest[0]} --accept-ids`);

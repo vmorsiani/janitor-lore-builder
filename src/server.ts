@@ -1,17 +1,18 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CardView, Preview, PreviewRequest, State } from "./api.js";
+import { type CardView, type Home, type Preview, type PreviewRequest, type State, WORLD_HEADER } from "./api.js";
 import { type Card, LoreError, parseCard, tokens } from "./core/card.js";
 import { applyEdit, ConflictError, createCard, folders, moveCard, saveCard, trashCard } from "./core/edit.js";
-import { build, render } from "./core/export.js";
+import { build, ordered, render } from "./core/export.js";
 import { idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
 import { lint } from "./core/lint.js";
 import { simulate } from "./core/sim.js";
-import { hash, type Universe } from "./core/universe.js";
+import { hash, Universe } from "./core/universe.js";
+import { createWorld, defaultFolder, listFolder, openWorld, RecentWorlds, saveSettings } from "./core/worlds.js";
 
 const LIB = fileURLToPath(new URL(".", import.meta.url));
 const WEB = join(LIB, "..", "web");
@@ -20,6 +21,7 @@ const STATIC: Record<string, [file: string, type: string]> = {
   "/style.css": [join(WEB, "style.css"), "text/css"],
   "/app.js": [join(LIB, "web", "app.js"), "text/javascript"],
 };
+const { version } = JSON.parse(readFileSync(join(LIB, "..", "package.json"), "utf8")) as { version: string };
 const MAX_BODY = 20_000_000;
 const POLL_MS = 1000;
 
@@ -35,7 +37,8 @@ function state(universe: Universe): State {
       invalid.push({ path, message: e.message });
     }
   }
-  return { universe: universe.name, root: universe.root, maxTokens: universe.config().maxTokens, cards, invalid, folders: folders(universe) };
+  const { name, maxTokens, genericKeys } = universe.config();
+  return { name, root: universe.root, maxTokens, genericKeys: [...genericKeys], cards, invalid, folders: folders(universe) };
 }
 
 /** Checks and simulation, as if the open card's draft were saved. */
@@ -45,7 +48,10 @@ function preview(universe: Universe, { text, path, edit }: PreviewRequest): Prev
   let open: Card | undefined = cards[i];
   if (open && edit) cards[i] = open = applyEdit(open, edit);
   const { changed, gone } = idProblems(cards, universe.knownIds());
+  const entries = ordered(cards);
   return {
+    entries: entries.length,
+    tokens: entries.reduce((sum, c) => sum + tokens(render(c, cards)), 0),
     problems: [
       ...invalid.map((p) => ({ level: "error" as const, ...p })),
       ...changed, ...gone, ...lint(cards, universe.config()),
@@ -57,7 +63,7 @@ function preview(universe: Universe, { text, path, edit }: PreviewRequest): Prev
 
 /** Changes whenever a file the page depends on is added, removed or modified. */
 function signature(universe: Universe): string {
-  const files = [...universe.paths().map((p) => universe.file(p)), join(universe.root, "lore.yaml"), universe.ids, universe.out];
+  const files = [...universe.paths().map((p) => universe.file(p)), universe.settings, universe.ids, universe.out];
   return files.map((f) => {
     const s = statSync(f, { throwIfNoEntry: false });
     return s ? `${f}:${s.mtimeMs}:${s.size}` : f;
@@ -81,26 +87,46 @@ function send(res: ServerResponse, status: number, data: unknown) {
   res.end(JSON.stringify(data));
 }
 
-export function createLoreServer(universe: Universe) {
-  const listeners = new Set<ServerResponse>();
-  let last = "";
+/** The world a request is about is no longer there. */
+class NoWorldError extends LoreError {}
+
+function worldOf(encoded: unknown): Universe {
+  let root = "";
+  try { root = decodeURIComponent(String(encoded ?? "")); } catch { /* handled below */ }
+  const universe = new Universe(root);
+  if (!root || !universe.exists()) throw new NoWorldError(`No world in ${root || "this request"}`);
+  return universe;
+}
+
+export function createLoreServer(recent = new RecentWorlds()) {
+  const listeners = new Map<ServerResponse, { universe: Universe; last: string }>();
   const timer = setInterval(() => {
-    if (!listeners.size) return;
-    let now: string;
-    try { now = signature(universe); } catch { return; } // a file vanished while listing: next tick
-    if (now === last) return;
-    last = now;
-    for (const l of listeners) l.write("data: change\n\n");
+    for (const [res, watched] of listeners) {
+      let now: string;
+      try { now = signature(watched.universe); } catch { continue; } // a file vanished while listing: next tick
+      if (now === watched.last) continue;
+      watched.last = now;
+      res.write("data: change\n\n");
+    }
   }, POLL_MS);
 
+  const home = (): Home => ({ app: "lore-builder", version, recent: recent.list(), defaultFolder: defaultFolder(), separator: sep });
+
+  /** Actions that need no open world. */
   const actions: Record<string, (b: any) => unknown> = {
-    "/api/preview": (b) => preview(universe, b),
-    "/api/save": (b) => { saveCard(universe, b.path, b.hash, b.edit); return {}; },
-    "/api/move": (b) => ({ path: moveCard(universe, b.path, b.hash, b.dir) }),
-    "/api/trash": (b) => ({ trashedTo: trashCard(universe, b.path, b.hash) }),
-    "/api/create": (b) => ({ path: createCard(universe, b) }),
-    "/api/build": (b) => build(universe, b.acceptIds === true),
-    "/api/import": (b) => importJson(universe, b.data, b.acceptIds === true),
+    "/api/folder": (b) => listFolder(b.path),
+    "/api/world/create": (b) => ({ root: createWorld(b.name, b.folder).root }),
+    "/api/world/open": (b) => openWorld(b.path, b.newName),
+  };
+  const worldActions: Record<string, (universe: Universe, b: any) => unknown> = {
+    "/api/preview": preview,
+    "/api/save": (u, b) => { saveCard(u, b.path, b.hash, b.edit); return {}; },
+    "/api/move": (u, b) => ({ path: moveCard(u, b.path, b.hash, b.dir) }),
+    "/api/trash": (u, b) => ({ trashedTo: trashCard(u, b.path, b.hash) }),
+    "/api/create": (u, b) => ({ path: createCard(u, b) }),
+    "/api/build": (u, b) => build(u, b.acceptIds === true),
+    "/api/import": (u, b) => importJson(u, b.data, b.acceptIds === true),
+    "/api/settings": (u, b) => { saveSettings(u, b); return {}; },
   };
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -110,17 +136,26 @@ export function createLoreServer(universe: Universe) {
     if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) || (origin && origin !== `http://${host}`)) {
       return send(res, 403, { error: "forbidden" });
     }
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
-    if (req.method === "POST" && Object.hasOwn(actions, path)) {
+    const { pathname: path, searchParams } = new URL(req.url ?? "/", "http://localhost");
+    if (req.method === "POST" && (Object.hasOwn(actions, path) || Object.hasOwn(worldActions, path))) {
       if (!req.headers["content-type"]?.startsWith("application/json")) return send(res, 415, { error: "JSON expected" });
-      return send(res, 200, actions[path]!(await readJson(req)));
+      const body = await readJson(req);
+      if (Object.hasOwn(actions, path)) return send(res, 200, actions[path]!(body));
+      return send(res, 200, worldActions[path]!(worldOf(req.headers[WORLD_HEADER]), body));
     }
     if (req.method !== "GET") return send(res, 404, { error: "not found" });
-    if (path === "/api/state") return send(res, 200, state(universe));
+    if (path === "/api/home") return send(res, 200, home());
+    if (path === "/api/state") {
+      const universe = worldOf(req.headers[WORLD_HEADER]);
+      const result = state(universe);
+      if (searchParams.has("opening")) recent.add(universe.root);
+      return send(res, 200, result);
+    }
     if (path === "/api/events") {
+      const universe = worldOf(encodeURIComponent(searchParams.get("world") ?? ""));
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
       res.write("data: change\n\n");
-      listeners.add(res);
+      listeners.set(res, { universe, last: signature(universe) });
       req.on("close", () => listeners.delete(res));
       return;
     }
@@ -135,7 +170,7 @@ export function createLoreServer(universe: Universe) {
 
   const server = createServer((req, res) => {
     handle(req, res).catch((e: Error) => {
-      const status = e instanceof ConflictError ? 409 : e instanceof LoreError ? 400 : 500;
+      const status = e instanceof ConflictError ? 409 : e instanceof NoWorldError ? 404 : e instanceof LoreError ? 400 : 500;
       if (status === 500) console.error(e);
       if (!res.headersSent) send(res, status, { error: e.message });
     });
@@ -151,35 +186,33 @@ function openInBrowser(url: string) {
   spawn(command!, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
 }
 
-/** Whether the server already listening on this port is ours, editing the same universe. */
-async function alreadyServing(universe: Universe, port: number): Promise<boolean> {
+/** Whether this same version already runs on the port: any world can then be opened there. */
+async function alreadyRunning(port: number): Promise<boolean> {
   try {
-    const res = await fetch(`http://localhost:${port}/api/state`, { signal: AbortSignal.timeout(1000) });
-    return ((await res.json()) as Partial<State>).root === universe.root;
+    const res = await fetch(`http://localhost:${port}/api/home`, { signal: AbortSignal.timeout(1000) });
+    const other = (await res.json()) as Partial<Home>;
+    return other.app === "lore-builder" && other.version === version;
   } catch { return false; }
 }
 
-export interface ServeOptions {
-  openBrowser?: boolean;
-  /** When the port is taken, reuse our own server if it is there, or else try the next ports. */
-  tryNextPorts?: boolean;
-}
+const PORTS_TO_TRY = 10;
 
-export function serve(universe: Universe, port: number, options: ServeOptions = {}, attempts = 10) {
-  const server = createLoreServer(universe);
+/** Starts the editor on `universe`, or else on the last world used, or else on the start screen. */
+export function start(universe: Universe | undefined, port: number, openBrowser: boolean, lastPort = port + PORTS_TO_TRY) {
+  const recent = new RecentWorlds(), server = createLoreServer(recent);
+  const root = universe?.root ?? recent.list()[0]?.root;
   const announce = (p: number) => {
-    const url = `http://localhost:${p}`;
-    console.log(`\n  Lore editor: ${url}\n  Your cards:  ${universe.root}\n`);
-    if (options.openBrowser) openInBrowser(url);
+    console.log(`\n  Lore Builder: http://localhost:${p}\n${root ? `  World:        ${root}\n` : ""}`);
+    if (openBrowser) openInBrowser(`http://localhost:${p}/${root ? `?world=${encodeURIComponent(root)}` : ""}`);
   };
   server.on("error", async (e: NodeJS.ErrnoException) => {
     server.emit("close"); // stops watching the files
     if (e.code !== "EADDRINUSE") { console.error(e.message); process.exit(1); }
-    if (options.tryNextPorts && await alreadyServing(universe, port)) {
+    if (await alreadyRunning(port)) {
       announce(port);
-      console.log("The editor was already running.");
-    } else if (options.tryNextPorts && attempts > 1) serve(universe, port + 1, options, attempts - 1);
-    else { console.error(`Port ${port} is already in use, try --port ${port + 1}`); process.exit(1); }
+      console.log("It was already running.");
+    } else if (port < lastPort) start(universe, port + 1, openBrowser, lastPort);
+    else { console.error(`Ports up to ${port} are already in use, try --port with another one.`); process.exit(1); }
   });
   server.listen(port, "127.0.0.1", () => {
     announce((server.address() as { port: number }).port);

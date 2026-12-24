@@ -61,13 +61,15 @@ jobs:
           "./my apps/lore-builder/${{ matrix.start }}" --no-open > log.txt 2>&1 &
           trap "kill $! || true" EXIT
           for i in $(seq 30); do
-            if curl -sf http://localhost:4545/api/state; then break; fi
+            if curl -sf http://localhost:4545/api/home; then break; fi
             sleep 1
           done
           cat log.txt
-          curl -sf http://localhost:4545/ | grep -q "Lore editor"
+          curl -sf http://localhost:4545/ | grep -q "Lore Builder"
           curl -sf http://localhost:4545/app.js > /dev/null
-          test -d ~/"My lorebook/world"
+          folder=$(curl -sf http://localhost:4545/api/home | jq .defaultFolder)
+          curl -sf http://localhost:4545/api/world/create -H "Content-Type: application/json" -d "{\"name\": \"Try me\", \"folder\": $folder}"
+          test -f ~/"Lore worlds/Try me/world.yaml"
 
   publish:
     if: github.ref_type == 'tag'

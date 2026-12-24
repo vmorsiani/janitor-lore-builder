@@ -13,37 +13,42 @@ This is an unofficial tool, not affiliated with JanitorAI.
 
 No installation needed: get the zip for your system from the [latest release](https://github.com/vmorsiani/janitor-lore-builder/releases/latest), extract it, and follow `START-HERE.txt`. In short: double-click `start.bat` (Windows) or `start.command` (Mac), and the editor opens in your browser.
 
-Windows and macOS warn about it the first time, because the zips are not signed. `START-HERE.txt` explains what to click. Your cards are kept in the `My lorebook` folder of your home folder, so updating the tool does not touch them.
+Windows and macOS warn about it the first time, because the zips are not signed. `START-HERE.txt` explains what to click. Your worlds are kept in their own folders, so updating the tool does not touch them.
 
 ## Quick start for developers
 
 Requires Node.js 22 or later.
 
     npm install          # also compiles the tool
-    npm run demo         # serves the demo universe on http://localhost:4545
+    npm run demo         # opens the demo world in the browser
 
-Then with your own universe:
+Or start without a world, and create or open one in the page:
 
-    npx lore edit   ~/my-universe                    # web editor
-    npx lore import ~/my-universe export.json        # JanitorAI JSON -> cards
-    npx lore check  ~/my-universe                    # consistency checks
-    npx lore build  ~/my-universe                    # cards -> dist/lorebook.json
-    npx lore sim    ~/my-universe "a message"        # which entries trigger, and why
+    npx lore start
 
-To start from an existing lorebook, create an empty folder and run `import`. The cards arrive in `world/_inbox/`; drag them to the right folder in the editor.
+The same tool from the command line:
+
+    npx lore check  ~/my-world                    # consistency checks
+    npx lore build  ~/my-world                    # cards -> dist/lorebook.json
+    npx lore sim    ~/my-world "a message"        # which entries trigger, and why
+    npx lore import ~/my-world export.json        # JanitorAI JSON -> cards
 
 ## The editor
 
+The first time, choose **Create new world** or **Open existing world**. Later, the last world opens by itself. The menu under the world's name, at the top left, has everything else: new and recent worlds, a full check, the settings, import and copy.
+
+To start from an existing lorebook, create a world, then use **Import JSON** with the file downloaded from JanitorAI. The cards arrive in the inbox, at the bottom of the tree; drag them to the right place.
+
 The tree goes from the world to its areas, then to their places. The + next to an item adds something under it, and the arrow closes it. Drag a card to another area to move it. `Ctrl+S` saves the open card. The checks and the simulator use your unsaved text.
 
-Files may change on disk while the editor is open: the page follows, and asks what to do if you were editing the same card. Deleted cards go to `.trash/` in the universe folder.
+Files may change on disk while the editor is open: the page follows, and asks what to do if you were editing the same card. Deleted cards go to `.trash/` in the world's folder.
 
 **Copy JSON** builds the export and copies it, ready to paste in JanitorAI's `<>` view.
 
-## A universe
+## A world on disk
 
-    my-universe/
-      lore.yaml                             settings of the checks (optional)
+    my-world/
+      world.yaml                            name and settings; makes the folder a world
       world/                                the cards, the only source
         _index.md                           the world itself (optional)
         characters/*.md
@@ -52,7 +57,7 @@ Files may change on disk while the editor is open: the page follows, and asks wh
       dist/lorebook.json                    the generated export
       dist/ids.json                         the known ids
 
-See [demo/](demo) for a complete example. Keep your universe outside this repository, or in the ignored `/world` folder.
+See [demo/](demo) for a complete example. Keep your own worlds outside this repository.
 
 ## Cards
 
@@ -80,7 +85,7 @@ JanitorAI recognizes an entry by its `id`. `import` and `build` therefore record
 
 - `check` and `build` fail if an id was changed, erased or is gone.
 - `import` refuses a JSON with missing or duplicate ids, and stops if a local id was changed. Nothing is written in that case.
-- For an intended deletion: `lore build <universe> --accept-ids`, or accept it in the editor.
+- For an intended deletion: `lore build <world> --accept-ids`, or accept it in the editor.
 
 A new card has no id, which does not block the build:
 

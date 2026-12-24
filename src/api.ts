@@ -3,6 +3,20 @@ import type { Meta } from "./core/card.js";
 import type { Edit } from "./core/edit.js";
 import type { Problem } from "./core/lint.js";
 import type { SimHit } from "./core/sim.js";
+import type { WorldInfo } from "./core/worlds.js";
+
+/** Header, or query parameter, naming the folder of the world a request is about (URI-encoded). */
+export const WORLD_HEADER = "x-world";
+
+/** What the start screen shows. */
+export interface Home {
+  app: "lore-builder";
+  version: string;
+  recent: WorldInfo[];
+  /** Where new worlds go unless the user chooses another folder. */
+  defaultFolder: string;
+  separator: string;
+}
 
 export interface CardView {
   path: string;
@@ -15,10 +29,11 @@ export interface CardView {
 }
 
 export interface State {
-  universe: string;
+  name: string;
   /** Full path of the universe folder. */
   root: string;
   maxTokens: number;
+  genericKeys: string[];
   cards: CardView[];
   invalid: { path: string; message: string }[];
   folders: string[];
@@ -30,6 +45,9 @@ export interface Preview {
   problems: Problem[];
   hits: SimHit[];
   total: number;
+  /** Size of the whole lorebook. */
+  entries: number;
+  tokens: number;
   /** The open card as sent to the model, draft included. */
   open?: { rendered: string; tokens: number };
 }

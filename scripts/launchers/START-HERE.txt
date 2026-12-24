@@ -15,15 +15,16 @@ LORE BUILDER
    Linux     Right-click start.sh, then "Run as a program",
              or run ./start.sh in a terminal.
 
-3. The editor opens in your browser. Keep the small window open while you
-   work, and close it when you are done.
+3. Lore Builder opens in your browser. The first time, click "Create new
+   world". Keep the small window open while you work, and close it when you
+   are done.
 
 To bring your lorebook: download its JSON from JanitorAI, then click
-"Import JSON" in the editor. To send it back, click "Copy JSON" and paste it
+"Import JSON". To send it back, click "Copy JSON" and paste it
 in JanitorAI.
 
-Your cards are in the folder "My lorebook", in your home folder. To update
-Lore Builder, delete its old folder and extract the new zip: your cards stay
-where they are.
+Your worlds are folders on your computer, in "Lore worlds" in your home folder
+unless you chose another place. To update Lore Builder, delete its old folder
+and extract the new zip: your worlds stay where they are.
 
-Nothing is sent anywhere: the editor only runs on your computer.
+Nothing is sent anywhere: Lore Builder only runs on your computer.

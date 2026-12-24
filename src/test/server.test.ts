@@ -5,13 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import type { Preview, State } from "../api.js";
+import type { Home, Preview, State } from "../api.js";
 import { Universe } from "../core/universe.js";
+import { RecentWorlds } from "../core/worlds.js";
 import { createLoreServer } from "../server.js";
 
 const dir = mkdtempSync(join(tmpdir(), "lore-server-"));
-cpSync(fileURLToPath(new URL("../../demo/world", import.meta.url)), join(dir, "world"), { recursive: true });
-const universe = new Universe(dir), server = createLoreServer(universe);
+cpSync(fileURLToPath(new URL("../../demo", import.meta.url)), dir, { recursive: true });
+const universe = new Universe(dir), server = createLoreServer(new RecentWorlds(join(dir, "recent.json")));
+const world = { "X-World": encodeURIComponent(dir) };
 let base = "";
 
 before(async () => {
@@ -21,8 +23,8 @@ before(async () => {
 after(() => { server.close(); server.closeAllConnections(); rmSync(dir, { recursive: true, force: true }); });
 
 const post = (path: string, body: unknown, headers = {}) =>
-  fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
-const getState = async () => (await (await fetch(`${base}/api/state`)).json()) as State;
+  fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", ...world, ...headers }, body: JSON.stringify(body) });
+const getState = async () => (await (await fetch(`${base}/api/state`, { headers: world })).json()) as State;
 
 test("save writes the file, and a stale hash is a conflict", async () => {
   const card = (await getState()).cards[0]!;
@@ -41,6 +43,15 @@ test("preview takes the unsaved draft into account without writing it", async ()
   assert.equal(universe.read(path), before);
 });
 
+test("a request needs an existing world, and opening one makes it recent", async () => {
+  const state = (root: string) => fetch(`${base}/api/state?opening`, { headers: { "X-World": encodeURIComponent(root) } });
+  const recent = async () => ((await (await fetch(`${base}/api/home`)).json()) as Home).recent.map((w) => [w.name, w.root]);
+  assert.equal((await state(tmpdir())).status, 404);
+  assert.deepEqual(await recent(), []);
+  assert.equal((await state(dir)).status, 200);
+  assert.deepEqual(await recent(), [["Saltmere", dir]]);
+});
+
 test("other websites cannot reach the API", async () => {
   assert.equal((await post("/api/build", {}, { Origin: "http://evil.example" })).status, 403);
   assert.equal((await fetch(`${base}/api/build`, { method: "POST", body: "{}" })).status, 415);
@@ -50,10 +61,9 @@ test("other websites cannot reach the API", async () => {
 });
 
 test("a change made on disk is announced", async () => {
-  const reader = (await fetch(`${base}/api/events`)).body!.getReader();
+  const reader = (await fetch(`${base}/api/events?world=${encodeURIComponent(dir)}`)).body!.getReader();
   const next = async () => new TextDecoder().decode((await reader.read()).value);
   await next(); // sent on connection
-  await next(); // first poll
   writeFileSync(join(dir, "world", "characters", "new.md"), "---\nname: New\n---\n");
   assert.match(await next(), /change/);
   await reader.cancel();

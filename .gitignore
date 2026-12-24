@@ -10,6 +10,7 @@ demo/dist/
 /world/
 /dist/
 /lore.yaml
+/world.yaml
 /lorebook*.json
 /local/
 /lore.py

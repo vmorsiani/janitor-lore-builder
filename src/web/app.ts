@@ -1,8 +1,9 @@
-import type { CardView, Preview, State } from "../api.js";
+import type { CardView, Home, Preview, State } from "../api.js";
 import type { Meta } from "../core/card.js";
 import type { NewCard } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
 import type { ImportResult } from "../core/import.js";
+import type { FolderList, Opened, WorldInfo } from "../core/worlds.js";
 
 /** Unsaved changes to a card, on top of the file version identified by `hash`. */
 interface Draft { hash: string; fields: Meta; body?: string }
@@ -14,8 +15,11 @@ const LOGIC_LABELS: Record<string, string> = {
   not_all: "not all are present",
 };
 
-let state: State = { universe: "", root: "", maxTokens: 300, cards: [], invalid: [], folders: [] };
-let preview: Preview = { problems: [], hits: [], total: 0 };
+/** Folder of the open world, from the address of the page. Empty on the start screen. */
+const worldRoot = new URLSearchParams(location.search).get("world") ?? "";
+
+let state: State = { name: "", root: "", maxTokens: 300, genericKeys: [], cards: [], invalid: [], folders: [] };
+let preview: Preview = { problems: [], hits: [], total: 0, entries: 0, tokens: 0 };
 let openPath: string | undefined;
 const drafts = new Map<string, Draft>();
 
@@ -39,9 +43,8 @@ class ApiError extends Error {
 }
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api/${path}`, body === undefined ? {} : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
+  const headers = { "X-World": encodeURIComponent(worldRoot), "Content-Type": "application/json" };
+  const res = await fetch(`/api/${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) throw new ApiError(data.error, res.status);
   return data;
@@ -57,19 +60,30 @@ function toast(message: string) {
 /** Runs an action and shows its error, if any. */
 async function attempt(action: () => Promise<void>) {
   try { await action(); }
-  catch (e) { toast(e instanceof TypeError ? "The lore server does not answer. Is it still running?" : (e as Error).message); }
+  catch (e) { toast(e instanceof TypeError ? "Lore Builder does not answer. Is it still running?" : (e as Error).message); }
 }
 
+/** Closes the open dialog as if the user had cancelled it. */
+let dismiss = () => {};
+
+/** With one of these as its only button, a dialog has nothing to cancel. */
+const JUST_CLOSE = ["Close", "Done", "OK"];
+
+/** Resolves as soon as the user answers, without waiting for the dialog's close event, which can come late. */
 function ask(title: string, confirm: string, ...content: Child[]): Promise<boolean> {
+  dismiss();
   const dialog = $<HTMLDialogElement>("dialog");
-  dialog.replaceChildren(h("form", { method: "dialog" },
-    h("h2", {}, title), ...content,
-    h("div", { className: "actions" },
-      h("button", { className: "primary push", value: "ok" }, confirm),
-      h("button", { type: "button", onclick: () => dialog.close("") }, "Cancel"))));
-  dialog.returnValue = "";
-  dialog.showModal();
-  return new Promise((done) => dialog.addEventListener("close", () => done(dialog.returnValue === "ok"), { once: true }));
+  return new Promise((done) => {
+    const finish = (answer: boolean) => { dismiss = () => {}; dialog.close(); done(answer); };
+    dismiss = () => finish(false);
+    dialog.oncancel = (e) => { e.preventDefault(); finish(false); };
+    dialog.replaceChildren(h("form", { onsubmit: (e: Event) => { e.preventDefault(); finish(true); } },
+      h("h2", {}, title), ...content,
+      h("div", { className: "actions" },
+        h("button", { className: "primary push" }, confirm),
+        !JUST_CLOSE.includes(confirm) && h("button", { type: "button", onclick: () => finish(false) }, "Cancel"))));
+    dialog.showModal();
+  });
 }
 
 const messageList = (items: string[]) => h("ul", {}, ...items.map((i) => h("li", {}, i)));
@@ -160,7 +174,7 @@ async function move(path: string, dir: string) {
 
 async function trash(card: CardView) {
   const known = card.meta.id ? "Its id will be reported as gone until you accept the change when copying the JSON. " : "";
-  if (!await ask(`Delete ${nameOf(card)}?`, "Delete", h("p", {}, `${known}The file is moved to the universe's .trash folder.`))) return;
+  if (!await ask(`Delete ${nameOf(card)}?`, "Delete", h("p", {}, `${known}The file is moved to the world's .trash folder.`))) return;
   await api("trash", { path: card.path, hash: current(card).hash });
   drafts.delete(card.path);
   if (openPath === card.path) openPath = undefined;
@@ -186,9 +200,9 @@ async function refresh(rebuild = true) {
   const before = cardAt(openPath);
   state = next;
   const after = cardAt(openPath);
-  $("universe").textContent = state.universe;
-  $("universe").title = state.root;
-  document.title = `${state.universe} · Lore editor`;
+  $("world-name").textContent = state.name;
+  $("world").title = state.root;
+  document.title = `${state.name} · Lore Builder`;
   renderTree();
   const openChanged = !after || before?.hash !== after?.hash || before?.path !== after?.path || formPath !== openPath;
   if (openChanged && rebuild && !(openPath && drafts.has(openPath) && formPath === openPath)) renderEditor();
@@ -228,7 +242,7 @@ function folderLabel(dir: string): string {
 
 let dragged: string | undefined;
 
-/** Folders closed in the tree, remembered by the browser for each universe. */
+/** Folders closed in the tree, remembered by the browser for each world. */
 const closed = {
   key: () => `closed:${state.root}`,
   read(): string[] { return JSON.parse(localStorage.getItem(this.key()) ?? "[]"); },
@@ -522,12 +536,19 @@ function renderPanel() {
       !hit.triggered && h("small", {}, `secondary keys found: ${hit.secondary.join(", ") || "none"}`))),
     ...(typed ? [h("div", { className: "total" }, preview.hits.length ? `~${preview.total} tokens injected` : "No entry triggers.")] : []));
   $("problem-count").textContent = preview.problems.length ? `(${preview.problems.length})` : "";
-  $("problems").replaceChildren(...(preview.problems.length ? preview.problems.map((p) => {
+  $("problems").replaceChildren(...problemList());
+}
+
+/** The problems, each with a link to its card. */
+function problemList(onOpen = () => {}): HTMLElement[] {
+  if (!preview.problems.length) return [h("p", { className: "empty" }, "Nothing to report.")];
+  return preview.problems.map((p) => {
     const card = cardAt(p.path);
     return h("div", { className: `problem ${p.level}` },
       h("span", { className: "level" }, p.level === "error" ? "Error: " : "Warning: "), p.message,
-      p.path !== undefined && h("small", {}, card ? openButton(card.path, nameOf(card)) : p.path));
-  }) : [h("p", { className: "empty" }, "Nothing to report.")]));
+      p.path !== undefined && h("small", {}, card
+        ? h("button", { type: "button", className: "link", onclick: () => { onOpen(); select(card.path); } }, nameOf(card)) : p.path));
+  });
 }
 
 // --- Header ---
@@ -579,6 +600,167 @@ async function createNew(kind: NewCard["kind"], dir?: string) {
   await refresh();
 }
 
+// --- Worlds ---
+
+const openInPage = (root: string) => location.assign(`/?world=${encodeURIComponent(root)}`);
+const editedOn = (w: WorldInfo) => `edited ${new Date(w.lastEdited).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`;
+
+/** A dialog that stays open, with its error, until the action works or the user cancels. */
+async function askUntilDone(title: string, confirm: string, content: Child[], action: () => Promise<void>) {
+  const error = h("p", { className: "form-error", role: "alert" });
+  while (await ask(title, confirm, ...content, error)) {
+    try { return await action(); }
+    catch (e) { error.textContent = e instanceof TypeError ? "Lore Builder does not answer. Is it still running?" : (e as Error).message; }
+  }
+}
+
+/**
+ * Browses the folders of the computer, since a web page cannot get a real path from the system's own dialog.
+ * With `worlds`, clicking a world selects it. Otherwise, the folder being shown is the choice.
+ */
+function folderPicker(input: HTMLInputElement, worlds: boolean) {
+  const list = h("div", { className: "list" }), here = h("div", { className: "path" });
+  const choose = (path: string) => { input.value = path; input.dispatchEvent(new Event("input")); };
+  const show = async (path?: string) => {
+    const folder = await api<FolderList>("folder", { path });
+    here.textContent = folder.path || "This computer";
+    if (!worlds) choose(folder.path);
+    const parent = folder.parent;
+    list.replaceChildren(
+      ...(parent === null ? [] : [h("button", { type: "button", className: "folder", onclick: () => void attempt(() => show(parent)) }, "↑ Parent folder")]),
+      ...folder.folders.map((f) => {
+        const selectable = worlds && f.kind !== "folder";
+        const button = h("button", {
+          type: "button", className: "folder", title: f.path,
+          onclick: () => {
+            if (!selectable) return void attempt(() => show(f.path));
+            choose(f.path);
+            for (const b of list.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === button));
+          },
+        }, h("span", {}, f.name), f.kind === "world" && h("span", { className: "badge" }, "world"),
+          f.kind === "cards" && h("span", { className: "badge" }, "cards"),
+          !selectable && h("span", { className: "mark" }, "›"));
+        return button;
+      }),
+      !folder.folders.length ? h("div", { className: "empty" }, "No folder here") : "");
+    list.scrollTop = 0;
+  };
+  return { element: h("div", { className: "picker" }, here, list), show };
+}
+
+async function newWorld() {
+  const home = await api<Home>("home");
+  const name = h("input", { required: true, autofocus: true });
+  const folder = h("input", { required: true, value: home.defaultFolder });
+  const picker = folderPicker(folder, false);
+  picker.element.hidden = true;
+  const result = h("div", { className: "path" });
+  const showResult = () => {
+    result.textContent = name.value.trim() ? `Creates the folder ${folder.value.replace(/[\\/]+$/, "")}${home.separator}${name.value.trim()}` : "";
+  };
+  name.oninput = folder.oninput = showResult;
+  const browse = h("button", { type: "button", onclick: () => void attempt(async () => {
+    picker.element.hidden = !picker.element.hidden;
+    if (!picker.element.hidden) await picker.show(folder.value);
+  }) }, "Browse…");
+  await askUntilDone("Create new world", "Create", [
+    field("World name", name),
+    h("div", { className: "field" }, h("span", {}, "Target folder"), h("div", { className: "with-button" }, folder, browse)),
+    picker.element, result,
+  ], async () => openInPage((await api<{ root: string }>("world/create", { name: name.value, folder: folder.value })).root));
+}
+
+async function openWorld() {
+  const home = await api<Home>("home");
+  const folder = h("input", { required: true, placeholder: "Select a world below, or paste the path of its folder" });
+  const picker = folderPicker(folder, true);
+  const last = home.recent[0]?.root;
+  await picker.show(last ? last.slice(0, last.lastIndexOf(home.separator)) || home.separator : home.defaultFolder);
+  await askUntilDone("Open existing world", "Open", [field("World folder", folder), picker.element], async () => {
+    const opened = await api<Opened>("world/open", { path: folder.value });
+    if ("root" in opened) return openInPage(opened.root);
+    const name = h("input", { required: true, value: opened.suggestedName, autofocus: true });
+    await askUntilDone("Turn this folder into a world?", "Create world.yaml", [
+      h("p", {}, "It has cards but no world.yaml, the file that holds a world's name and settings. Your cards are not changed."),
+      field("World name", name),
+    ], async () => {
+      const done = await api<Opened>("world/open", { path: folder.value, newName: name.value });
+      if ("root" in done) openInPage(done.root);
+    });
+  });
+}
+
+async function worldSettings() {
+  const name = h("input", { required: true, value: state.name });
+  const limit = h("input", { type: "number", min: "1", required: true, value: String(state.maxTokens) });
+  const generic = h("textarea", { rows: 3, value: state.genericKeys.join(", ") });
+  await askUntilDone("World settings", "Save", [
+    field("World name (its World card keeps its own name)", name),
+    field("Warn when an entry is longer than (tokens)", limit),
+    field("Words too common to be a key, separated by commas", generic),
+  ], async () => {
+    const genericKeys = [...new Set(generic.value.split(",").map((k) => k.trim()).filter(Boolean))];
+    await api("settings", { name: name.value, maxTokens: limit.valueAsNumber, genericKeys });
+    await refresh();
+  });
+}
+
+const countOf = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function problemSummary(): string {
+  const errors = preview.problems.filter((p) => p.level === "error").length, warnings = preview.problems.length - errors;
+  return [errors && countOf(errors, "error"), warnings && countOf(warnings, "warning")].filter(Boolean).join(", ") || "all good";
+}
+
+async function checkWorld() {
+  await ask(`Check of ${state.name}: ${problemSummary()}`, "Close",
+    h("p", {}, `${countOf(state.cards.length, "card")}, ${preview.entries} exported as entries, ~${preview.tokens} tokens in total.`),
+    h("div", { className: "report" }, ...problemList(() => dismiss())));
+}
+
+function renderMenu(recent: WorldInfo[]) {
+  const item = (label: string, action: () => unknown, note = "") => h("button", {
+    onclick: () => { $("menu").hidePopover(); void attempt(async () => { await action(); }); },
+  }, h("span", {}, label), note && h("span", { className: "mark" }, note));
+  const others = recent.filter((w) => w.root !== state.root);
+  $("menu").replaceChildren(
+    item("New world…", newWorld), item("Open world…", openWorld),
+    ...(!worldOpen() ? [] : [
+      h("h3", {}, state.name),
+      item("Check world", checkWorld, problemSummary()), item("World settings…", worldSettings),
+      item("Import JSON…", () => $("import-file").click()), item("Copy JSON", () => copyJson()),
+    ]),
+    ...(!others.length ? [] : [h("h3", {}, "Recent worlds"), ...others.map((w) => {
+      const button = item(w.name, () => openInPage(w.root));
+      button.title = w.root;
+      return button;
+    })]));
+}
+$("menu").addEventListener("beforetoggle", (e) => {
+  if ((e as ToggleEvent).newState !== "open") return;
+  renderMenu([]);
+  void attempt(async () => renderMenu((await api<Home>("home")).recent));
+});
+
+const worldOpen = () => state.root !== "";
+
+async function showHome() {
+  document.body.classList.add("no-world");
+  document.title = "Lore Builder";
+  const { recent } = await api<Home>("home");
+  $("home").replaceChildren(
+    h("h2", {}, "Lore Builder"),
+    h("p", {}, "Write your JanitorAI lorebook card by card. Everything stays in a folder on your computer."),
+    h("button", { className: "primary big", onclick: () => void attempt(newWorld) }, "Create new world"),
+    h("button", { className: "big", onclick: () => void attempt(openWorld) }, "Open existing world"),
+    ...(recent.length ? [h("h3", {}, "Recent worlds")] : []),
+    ...recent.map((w) => h("button", { className: "recent", onclick: () => openInPage(w.root) }, w.name,
+      h("small", {}, `${editedOn(w)} · ${w.root}`))));
+  $("home").hidden = false;
+}
+
+// --- Start ---
+
 $("copy").onclick = () => void attempt(() => copyJson());
 $("filter").oninput = renderTree;
 $("sim-text").oninput = schedulePreview;
@@ -598,6 +780,18 @@ document.addEventListener("keydown", (e) => {
 });
 window.addEventListener("beforeunload", (e) => { if (drafts.size) e.preventDefault(); });
 
-const events = new EventSource("/api/events");
-events.onmessage = () => { $("connection").textContent = ""; void attempt(() => refresh()); };
-events.onerror = () => { $("connection").textContent = "Disconnected from the lore server"; };
+async function openPage() {
+  if (!worldRoot) return showHome();
+  try { await api<State>("state?opening"); }
+  catch (e) {
+    if (!(e instanceof ApiError)) throw e;
+    await showHome();
+    return toast(e.message);
+  }
+  document.querySelector("main")!.hidden = false;
+  await refresh();
+  const events = new EventSource(`/api/events?world=${encodeURIComponent(worldRoot)}`);
+  events.onmessage = () => { $("connection").textContent = ""; void attempt(() => refresh()); };
+  events.onerror = () => { $("connection").textContent = "Lore Builder is not running anymore. Start it again to continue."; };
+}
+void attempt(openPage);

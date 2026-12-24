@@ -1,4 +1,5 @@
+name: Saltmere
 # Warn when an entry is longer than this (estimate: 4 characters = 1 token)
 max_tokens: 300
-# Words too common in THIS universe to be used as a key or an exclusion
+# Words too common in this world to be used as a key or an exclusion
 generic_keys: [island, sea, storm, boat, light]

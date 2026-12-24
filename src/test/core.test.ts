@@ -19,7 +19,7 @@ let dir: string, u: Universe;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "lore-test-"));
-  for (const f of ["world", "lore.yaml"]) cpSync(join(DEMO, f), join(dir, f), { recursive: true });
+  for (const f of ["world", "world.yaml"]) cpSync(join(DEMO, f), join(dir, f), { recursive: true });
   u = new Universe(dir);
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));

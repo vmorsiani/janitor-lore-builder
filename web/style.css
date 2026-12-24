@@ -33,6 +33,34 @@ button.link:hover { text-decoration: underline; }
 textarea { width: 100%; resize: vertical; }
 
 header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+h1 button { font-weight: 600; border-color: transparent; padding: 4px 8px; margin-left: -8px; max-width: 45vw; overflow: hidden; text-overflow: ellipsis; }
+body.no-world .needs-world { display: none; }
+
+#menu { inset: 52px auto auto 16px; margin: 0; padding: 6px; width: 290px; max-height: 80vh; overflow-y: auto; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+#menu button { display: flex; width: 100%; gap: 8px; border: 0; background: none; text-align: left; padding: 8px 10px; }
+#menu button:hover { background: var(--soft); }
+#menu button span:first-child, .folder span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#menu h3 { font-size: 12px; color: var(--muted); padding: 8px 10px 2px; border-top: 1px solid var(--line); margin-top: 6px; }
+
+#home { max-width: 520px; width: 100%; margin: 8vh auto 0; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+#home h2 { font-size: 24px; margin: 0; }
+#home p { margin: 0 0 8px; color: var(--muted); }
+#home h3 { font-size: 13px; color: var(--muted); margin-top: 16px; }
+#home .big { padding: 14px; font-size: 16px; }
+.recent { display: block; width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.recent small { display: block; color: var(--muted); }
+
+.with-button { display: flex; gap: 6px; }
+.with-button input { flex: 1; min-width: 0; }
+.picker { border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+.picker .list { height: 220px; overflow-y: auto; }
+.folder { display: flex; width: 100%; gap: 8px; border: 0; background: none; text-align: left; }
+.folder:hover { background: var(--soft); }
+.folder[aria-pressed="true"] { background: var(--soft); font-weight: 600; }
+.badge { color: var(--accent); font-size: 12px; font-weight: 400; }
+.report { max-height: 50vh; overflow-y: auto; }
+.form-error { color: var(--error); }
+
 #connection { flex: 1; color: var(--error); }
 
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px minmax(0, 1fr) 340px; }
@@ -98,7 +126,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 10p
 .total { padding-top: 8px; font-weight: 600; }
 #problem-count { font-weight: 400; color: var(--muted); }
 
-dialog { width: min(480px, 92vw); max-height: 85vh; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+dialog { width: min(560px, 92vw); max-height: 85vh; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog form { display: flex; flex-direction: column; gap: 14px; }
 dialog ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }

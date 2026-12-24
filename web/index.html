@@ -10,13 +10,15 @@
 </head>
 <body>
   <header>
-    <h1 id="universe"></h1>
+    <h1><button id="world" popovertarget="menu" title="World menu"><span id="world-name">Lore Builder</span> ▾</button></h1>
     <span id="connection" role="status"></span>
-    <button id="import">Import JSON…</button>
-    <button id="copy" class="primary">Copy JSON</button>
+    <button id="import" class="needs-world">Import JSON…</button>
+    <button id="copy" class="primary needs-world">Copy JSON</button>
     <input type="file" id="import-file" accept=".json,application/json" hidden>
   </header>
-  <main>
+  <div id="menu" popover></div>
+  <section id="home" aria-label="Start" hidden></section>
+  <main hidden>
     <nav aria-label="Cards">
       <div class="nav-tools">
         <input type="search" id="filter" placeholder="Filter cards or keys" aria-label="Filter cards or keys">

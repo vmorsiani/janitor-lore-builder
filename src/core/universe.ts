@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { parse } from "yaml";
 import { Card, compare, formatCard, LoreError, parseCard } from "./card.js";
 
-export interface Config { genericKeys: Set<string>; maxTokens: number }
+export interface Config { name: string; genericKeys: Set<string>; maxTokens: number }
 export interface Loaded { cards: Card[]; invalid: { path: string; message: string }[] }
 /** Ids known at the last import or build. `path` is missing when they come from lorebook.json. */
 export type KnownIds = Record<string, { name: string; path?: string }>;
@@ -19,21 +19,30 @@ export function writeAtomic(path: string, text: string) {
   renameSync(tmp, path);
 }
 
-/** A universe folder: world/ (the cards), lore.yaml (settings) and dist/ (the export). */
+/** A universe folder: world.yaml (name and settings), world/ (the cards) and dist/ (the export). */
 export class Universe {
   readonly root: string;
+  readonly settings: string;
   readonly world: string;
   readonly out: string;
   readonly ids: string;
 
   constructor(root: string) {
     this.root = resolve(root);
+    this.settings = join(this.root, "world.yaml");
     this.world = join(this.root, "world");
     this.out = join(this.root, "dist", "lorebook.json");
     this.ids = join(this.root, "dist", "ids.json");
   }
 
-  get name() { return basename(this.root); }
+  /** Whether the folder really is a universe. */
+  exists() { return existsSync(this.settings); }
+
+  /** The name in world.yaml, or else the folder's. */
+  get name() {
+    try { return this.config().name; } catch { return basename(this.root); }
+  }
+
   file(rel: string) { return join(this.world, rel); }
 
   /** Sorted card paths inside world/. */
@@ -73,14 +82,15 @@ export class Universe {
   }
 
   config(): Config {
-    const path = join(this.root, "lore.yaml");
+    const path = this.settings;
     let raw: Record<string, unknown> = {};
     if (existsSync(path)) {
       try { raw = parse(readFileSync(path, "utf8")) ?? {}; }
-      catch (e) { throw new LoreError(`lore.yaml: invalid YAML: ${(e as Error).message}`); }
+      catch (e) { throw new LoreError(`world.yaml: invalid YAML: ${(e as Error).message}`); }
     }
     const generic = Array.isArray(raw.generic_keys) ? raw.generic_keys : [];
     return {
+      name: raw.name ? String(raw.name) : basename(this.root),
       genericKeys: new Set(generic.map((k) => String(k).toLowerCase())),
       maxTokens: typeof raw.max_tokens === "number" ? raw.max_tokens : 300,
     };

@@ -1,10 +1,11 @@
 # Roadmap
 
 ## Done
-- TypeScript core shared by the CLI and the web editor, with the universe folder passed as an argument.
-- Demo universe, also used by the tests.
+- TypeScript core shared by the CLI and the web editor, with the world folder passed as an argument.
+- Demo world, also used by the tests.
 - Local web editor: card tree with drag and drop, card editor, live checks and simulator, JSON import and copy.
 - Ready-to-run zips for Windows, macOS and Linux, built by GitHub Actions on each release.
+- Create, open, check and set up worlds from the page, without the command line.
 
 ## Next
 - Choose the final name (ideas: `loretree`, `lorekeeper`, `lorebook-studio`).
