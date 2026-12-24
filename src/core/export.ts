@@ -1,6 +1,7 @@
 import { AREAS, type Card, compare, DEFAULTS, LOGIC, LoreError, type Meta, POIS, tokens } from "./card.js";
 import { lint, type Problem } from "./lint.js";
 import { idProblems } from "./ids.js";
+import { recordExport } from "./sync.js";
 import { type Universe, writeAtomic } from "./universe.js";
 
 const byRank = (a: Card, b: Card) => a.rank - b.rank || compare(a.name, b.name);
@@ -17,13 +18,19 @@ export const areasOf = (cards: Card[]) => cards.filter((c) => c.isArea && c.enab
 /** Whether part of the text is generated, so that an exported text must not replace it. */
 export const isGenerated = (card: Card) => card.body.includes(POIS) || (card.isWorld && card.body.includes(AREAS));
 
+/** The list each placeholder of the card stands for. */
+export function listsOf(card: Card, cards: Card[]): Record<string, string> {
+  const lists: Record<string, string> = {};
+  if (card.body.includes(POIS)) lists[POIS] = poisOf(card, cards).filter((p) => p.summary).map((p) => `- ${p.name}: ${p.summary}`).join("\n");
+  if (card.isWorld && card.body.includes(AREAS)) lists[AREAS] = areasOf(cards).map((a) => (a.summary ? `- ${a.name}: ${a.summary}` : `- ${a.name}`)).join("\n");
+  return lists;
+}
+
 /** The text sent to the model, with {{pois}} and, in the world card, {{areas}} replaced with their list. */
 export function render(card: Card, cards: Card[]): string {
-  if (!isGenerated(card)) return card.body;
-  const pois = () => poisOf(card, cards).filter((p) => p.summary).map((p) => `- ${p.name}: ${p.summary}`).join("\n");
-  const areas = () => areasOf(cards).map((a) => (a.summary ? `- ${a.name}: ${a.summary}` : `- ${a.name}`)).join("\n");
-  const body = card.body.replaceAll(POIS, pois);
-  return card.isWorld ? body.replaceAll(AREAS, areas) : body;
+  let text = card.body;
+  for (const [placeholder, list] of Object.entries(listsOf(card, cards))) text = text.replaceAll(placeholder, () => list);
+  return text;
 }
 
 /** The lorebook entries, in export order. */
@@ -75,5 +82,7 @@ export function build(universe: Universe, acceptIds = false): BuildResult {
   result.json = JSON.stringify(entries, null, 2) + "\n";
   writeAtomic(universe.out, result.json);
   universe.saveIds(cards);
+  recordExport(universe, ordered(cards).map((c, i) => (
+    { path: c.rel, entry: entries[i]!, ...(isGenerated(c) && { lists: listsOf(c, cards) }) })));
   return result;
 }

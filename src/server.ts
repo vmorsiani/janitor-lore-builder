@@ -125,7 +125,7 @@ export function createLoreServer(recent = new RecentWorlds()) {
     "/api/trash": (u, b) => ({ trashedTo: trashCard(u, b.path, b.hash) }),
     "/api/create": (u, b) => ({ path: createCard(u, b) }),
     "/api/build": (u, b) => build(u, b.acceptIds === true),
-    "/api/import": (u, b) => importJson(u, b.data, b.acceptIds === true),
+    "/api/import": (u, b) => importJson(u, b.data, { acceptIds: b.acceptIds === true, keep: b.keep }),
     "/api/settings": (u, b) => { saveSettings(u, b); return {}; },
   };
 

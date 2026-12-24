@@ -16,7 +16,7 @@ const HELP = `lore - manage a JanitorAI lorebook as files
   lore check  <world>                               consistency checks
   lore build  <world> [--accept-ids]                cards -> dist/lorebook.json
   lore sim    <world> "a message" | -f txt          which entries trigger?
-  lore import <world> export.json [--accept-ids]
+  lore import <world> export.json [--accept-ids] [--keep local|online]
 
 <world> is the folder that contains world.yaml. The editor can create one.`;
 
@@ -39,6 +39,7 @@ function main(): number {
     allowPositionals: true,
     options: {
       "accept-ids": { type: "boolean", default: false },
+      keep: { type: "string" },
       file: { type: "string", short: "f" },
       port: { type: "string", default: "4545" },
       "no-open": { type: "boolean", default: false },
@@ -101,7 +102,14 @@ function main(): number {
       let data: unknown;
       try { data = JSON.parse(readInput(rest[0])); }
       catch (e) { throw e instanceof SyntaxError ? new LoreError(`${rest[0]}: invalid JSON (${e.message})`) : e; }
-      const r = importJson(open(dir), data, acceptIds);
+      const { keep } = values;
+      if (keep !== undefined && keep !== "local" && keep !== "online") throw new LoreError("--keep must be local or online");
+      const r = importJson(open(dir), data, { acceptIds, keep });
+      if (r.conflicts.length) {
+        for (const c of r.conflicts) console.log(`${c.path}: ${c.field} changed on both sides${c.note ? `. ${c.note}` : ""}\n  local:  ${c.local}\n  online: ${c.online}`);
+        console.log("\nNothing was imported. Choose with --keep local or --keep online, or one by one in the editor.");
+        return 1;
+      }
       if (r.errors.length) {
         printErrors(r.errors);
         if (r.needsAcceptIds) console.log(`If these id changes are intended: lore import ${dir} ${rest[0]} --accept-ids`);

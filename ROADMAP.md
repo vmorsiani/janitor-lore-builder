@@ -6,6 +6,7 @@
 - Local web editor: card tree with drag and drop, card editor, live checks and simulator, JSON import and copy.
 - Ready-to-run zips for Windows, macOS and Linux, built by GitHub Actions on each release.
 - Create, open, check and set up worlds from the page, without the command line.
+- Import merges edits made on JanitorAI with local ones, field by field, and asks when both changed.
 
 ## Next
 - Choose the final name (ideas: `loretree`, `lorekeeper`, `lorebook-studio`).

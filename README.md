@@ -56,6 +56,7 @@ Files may change on disk while the editor is open: the page follows, and asks wh
         areas/<name>/poi/*.md               its places (POI)
       dist/lorebook.json                    the generated export
       dist/ids.json                         the known ids
+      dist/sync.json                        what was exchanged with JanitorAI, to merge online edits
 
 See [demo/](demo) for a complete example. Keep your own worlds outside this repository.
 
@@ -94,9 +95,18 @@ A new card has no id, which does not block the build:
 1. Build, then upload the JSON to JanitorAI, which assigns the ids.
 2. Download the JSON again and import it: each id is linked to its card, by name and then by text.
 
-If the online text differs from a new card's, the card's text is kept and the other one goes to `world/_inbox/*.conflict.txt`. If JanitorAI changed a known id, the import stops; `import --accept-ids` accepts the new ones.
+If JanitorAI changed a known id, the import stops; `import --accept-ids` accepts the new ones.
 
-`import` never deletes a card.
+## Editing on JanitorAI too
+
+You can upload the export, change entries on JanitorAI (scripts, for example), then import the JSON again: the cards are updated in place, wherever they are.
+
+- Only the fields changed online are updated. What you changed here in the meantime is kept.
+- If the same field changed on both sides, the editor shows both versions and asks. On the command line, use `--keep local` or `--keep online`. A text that you do not keep goes to `.trash/`.
+- `{{pois}}` and `{{areas}}` stay in place, unless the generated list itself was edited online: you are asked then too.
+- Entries created online arrive in `world/_inbox`. `import` never deletes a card, it only reports the ones missing online.
+
+This relies on `dist/sync.json`. Without it, any difference is asked for, because nothing tells which side changed.
 
 ## Limits
 

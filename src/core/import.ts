@@ -1,9 +1,11 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { Card, DEFAULTS, flat, LOGIC, LoreError, type Meta, sameValue, slug } from "./card.js";
-import { isGenerated, render } from "./export.js";
+import { listsOf, ordered, render, toJson } from "./export.js";
 import { idProblems } from "./ids.js";
 import { showProblem } from "./lint.js";
-import { type Universe, writeAtomic } from "./universe.js";
+import { clean, type Known, knownAs, recordImport, restoreLists, type Snapshot, snapshots } from "./sync.js";
+import { hash, type Universe, writeAtomic } from "./universe.js";
 
 type Entry = Meta & { id: string };
 
@@ -38,18 +40,23 @@ function importErrors(data: Meta[], cards: Card[], universe: Universe): string[]
 }
 
 /** Links unknown ids to cards: cards without an id, ids changed online, unclear cases. */
-function matchNew(data: Entry[], cards: Card[]) {
+function matchNew(data: Entry[], cards: Card[], history: Snapshot[]) {
   const local = new Set(cards.map((c) => c.id).filter(Boolean));
   const online = new Set(data.map((e) => e.id));
   const todo = new Set(data.filter((e) => !local.has(e.id)));
   const free = new Set(cards.filter((c) => c.isEntry && !c.id));
   const lost = new Set(cards.filter((c) => c.isEntry && c.id && !online.has(c.id)));
-  const sameText = (c: Card, e: Entry) => flat(render(c, cards)) === flat(contentOf(e));
-  const sameName = (c: Card, e: Entry) => c.name.trim() === nameOf(e).trim();
+  // The card may have changed since it was uploaded: its exported versions count too.
+  const versions = new Map([...free, ...lost].map((c) =>
+    [c, [toJson(c, 0, cards), ...history.flatMap((s) => { const k = knownAs(s, c); return k ? [k.entry] : []; })]]));
+  const some = (c: Card, same: (version: Meta) => boolean) => versions.get(c)!.some(same);
+  const sameText = (c: Card, e: Entry) => some(c, (v) => flat(contentOf(v)) === flat(contentOf(e)));
+  const sameName = (c: Card, e: Entry) => some(c, (v) => nameOf(v).trim() === nameOf(e).trim());
+  const sameKeys = (c: Card, e: Entry) => list(e.key).length > 0 && some(c, (v) => sameValue(v.key, e.key));
   const linked = new Map<string, Card>(), moved = new Map<string, Card>(), unclear: string[] = [];
   for (const [pool, found] of [[free, linked], [lost, moved]] as const) {
-    // from most to least certain: name and text, then name only, then text only
-    for (const same of [(c: Card, e: Entry) => sameName(c, e) && sameText(c, e), sameName, sameText]) {
+    // from most to least certain
+    for (const same of [(c: Card, e: Entry) => sameName(c, e) && sameText(c, e), sameName, sameText, sameKeys]) {
       const pairs = [...todo].flatMap((e) => [...pool].filter((c) => same(c, e)).map((c) => [c, e] as const));
       for (const [c, e] of pairs) {
         if (pairs.filter((p) => p[0] === c).length === 1 && pairs.filter((p) => p[1] === e).length === 1) {
@@ -93,30 +100,104 @@ function metaOf(e: Entry, position: number, regular: boolean): Meta {
   return meta;
 }
 
+/** A field changed both in the card and on JanitorAI. */
+export interface Conflict {
+  /** Identifies the field and both values, so that an answer never applies to something else. */
+  key: string;
+  path: string;
+  name: string;
+  field: string;
+  local: string;
+  online: string;
+  note?: string;
+}
+export type Side = "local" | "online";
+
+export interface ImportOptions {
+  acceptIds?: boolean;
+  /** The side to keep for each conflict, by key, or for all of them. */
+  keep?: Record<string, Side> | Side;
+}
+
 export interface ImportResult {
   /** If not empty, nothing was written. */
   errors: string[];
   /** True if acceptIds would let the import go through. */
   needsAcceptIds: boolean;
+  /** If not empty, nothing was written: `keep` must settle them. */
+  conflicts: Conflict[];
   updated: number;
   created: number;
   messages: string[];
 }
 
-/** Imports a JanitorAI export. Nothing is written if an id is wrong. */
-export function importJson(universe: Universe, raw: unknown, acceptIds = false): ImportResult {
+const LABELS: Record<string, string> = {
+  key: "keys", keysecondary: "secondary keys", selectiveLogic: "secondary keys rule", content: "text",
+};
+const labelOf = (field: string) => LABELS[field] ?? field;
+const show = (field: string, v: unknown) => field === "selectiveLogic" ? LOGIC[v as number]!
+  : v === undefined ? "(none)" : Array.isArray(v) && v.every((x) => typeof x === "string") ? v.join(", ")
+  : typeof v === "string" ? v : JSON.stringify(v);
+
+/** The fields to compare one by one: not the text, the position, or what follows from another field. */
+function comparable(e: Meta): Meta {
+  const { id, content, keysRaw, keysecondaryRaw, priority, insertion_order, ...rest } = e;
+  return {
+    ...DEFAULTS, ...rest, tags: list(e.tags), key: list(e.key), keysecondary: list(e.keysecondary), selectiveLogic: e.selectiveLogic ?? 0,
+  };
+}
+
+/** Writes an online value in the header of a card. */
+function setField(meta: Meta, field: string, e: Entry, card: Card) {
+  const v = comparable(e)[field];
+  const set = (k: string, next: unknown, isDefault: boolean) => { if (isDefault) delete meta[k]; else meta[k] = next; };
+  const raw = (k: string, words: unknown[]) => set(k, e[k], typeof e[k] !== "string" || e[k] === words.join(", "));
+  if (field === "key") { meta.keys = v; raw("keysRaw", v as unknown[]); }
+  else if (field === "keysecondary") { set("secondary", v, !(v as unknown[]).length); raw("keysecondaryRaw", v as unknown[]); }
+  else if (field === "selectiveLogic") set("logic", LOGIC[v as number], !v);
+  else if (field === "tags") set("tags", v, sameValue(v, card.folderTags));
+  else if (field === "name") meta.name = v;
+  else if (field in DEFAULTS) set(field, v, sameValue(v, DEFAULTS[field]));
+  else {
+    const { [field]: _, ...others } = (meta.janitor ?? {}) as Meta;
+    const janitor = v === undefined ? others : { ...others, [field]: v };
+    set("janitor", janitor, !Object.keys(janitor).length);
+  }
+}
+
+/**
+ * The snapshots that may be the version that was online before the user edited it there:
+ * those that look the most like the imported JSON. Several can be as likely.
+ */
+function likelyBases(history: Snapshot[], pairs: [Entry, Card][]): Snapshot[] {
+  const scores = history.map((s) => pairs.reduce((sum, [e, card]) => {
+    const known = knownAs(s, card, e.id)?.entry;
+    if (!known) return sum;
+    const a = comparable(e), b = comparable(known);
+    const same = Object.keys({ ...a, ...b }).filter((k) => sameValue(a[k], b[k])).length;
+    return sum + same + Number(clean(e.content) === clean(known.content));
+  }, 0));
+  const best = Math.max(...scores);
+  return history.filter((_, i) => scores[i] === best);
+}
+
+/**
+ * Imports a JanitorAI export. In a card that already exists, only what changed online is updated.
+ * Nothing is written if an id is wrong, or if a field changed on both sides and `keep` does not settle it.
+ */
+export function importJson(universe: Universe, raw: unknown, { acceptIds = false, keep = {} }: ImportOptions = {}): ImportResult {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) raw = (raw as Meta).entries ?? raw;
   const items = raw && typeof raw === "object" ? Object.values(raw) : [];
   if (!items.length || items.some((e) => !e || typeof e !== "object")) {
     throw new LoreError("This JSON is not a JanitorAI lorebook export.");
   }
   const cards = universe.loadAll();
-  const result: ImportResult = { errors: [], needsAcceptIds: false, updated: 0, created: 0, messages: [] };
+  const result: ImportResult = { errors: [], needsAcceptIds: false, conflicts: [], updated: 0, created: 0, messages: [] };
   result.errors = importErrors(items, cards, universe);
   if (result.errors.length) return result;
 
-  const data = items as Entry[];
-  const { linked, moved, unclear } = matchNew(data, cards);
+  const data = items as Entry[], history = snapshots(universe);
+  const { linked, moved, unclear } = matchNew(data, cards, history);
   if (unclear.length || (moved.size && !acceptIds)) {
     result.errors = [...[...moved].map(([id, c]) => `${c.rel}: id changed online, ${c.id} -> ${id}`), ...unclear];
     result.needsAcceptIds = moved.size > 0 && !unclear.length;
@@ -125,37 +206,93 @@ export function importJson(universe: Universe, raw: unknown, acceptIds = false):
 
   const matched = new Map([...linked, ...moved]);
   const byId = new Map(cards.filter((c) => c.id).map((c) => [c.id!, c]));
+  const cardOf = (e: Entry) => byId.get(e.id) ?? matched.get(e.id);
   // Usual exports number the entries from their position; any other numbering is kept as it is.
   const regular = data.every((e) => typeof e.priority === "number" && e.insertion_order === e.priority * 100)
     && new Set(data.map((e) => e.priority)).size === data.length;
+  const inOrder = regular ? data.toSorted((a, b) => (a.priority as number) - (b.priority as number)) : data;
+  const pairs = inOrder.flatMap((e) => { const c = cardOf(e); return c ? [[e, c] as [Entry, Card]] : []; });
+  const bases = likelyBases(history, pairs);
+  const takeOrder = mergeOrder(pairs, cards, bases, regular, result.messages);
+
+  const toSave: Card[] = [], discarded: Conflict[] = [], imported = new Map<Entry, Known>();
   for (const [i, e] of data.entries()) {
-    const old = byId.get(e.id) ?? matched.get(e.id);
-    const meta = metaOf(e, i + 1, regular);
-    let body = contentOf(e).trim();
-    if (old) {
-      if (!sameValue(list(e.tags), old.folderTags)) meta.tags = list(e.tags);
-      for (const k of ["summary", "rank"]) if (k in old.meta) meta[k] = old.meta[k];
-      if (isGenerated(old) || matched.has(e.id)) { // do not overwrite the local text
-        if (flat(body) !== flat(render(old, cards))) {
-          const file = `_inbox/${slug(nameOf(e))}.conflict.txt`;
-          writeAtomic(universe.file(file), body + "\n");
-          result.messages.push(`! ${old.rel}: text changed online, merge it by hand -> world/${file}`);
-        }
-        body = old.body;
-      }
-      universe.save(new Card(old.rel, meta, body));
-      result.updated++;
-    } else {
-      if (list(e.tags).length) meta.tags = e.tags;
-      const base = `_inbox/${slug(nameOf(e))}`;
-      let rel = `${base}.md`;
-      for (let n = 2; existsSync(universe.file(rel)); n++) rel = `${base}-${n}.md`;
-      universe.save(new Card(rel, meta, body));
-      result.created++;
+    const card = cardOf(e);
+    if (!card) continue;
+    const known = bases.map((s) => knownAs(s, card, e.id)).filter((k) => k !== undefined);
+    const meta: Meta = { ...card.meta, id: e.id }, changed: string[] = [];
+    let { body } = card;
+
+    /** Whether to take the online value. With several likely bases, only when none of them makes it a loss. */
+    const takeOnline = (field: string, isBaseOf: (side: Side, k: Known) => boolean, local: unknown, online: unknown, note?: string) => {
+      if (known.some((k) => isBaseOf("online", k))) return false;
+      if (known.length && !note && known.every((k) => isBaseOf("local", k))) { changed.push(labelOf(field)); return true; }
+      const conflict: Conflict = {
+        key: hash(JSON.stringify([e.id, field, local, online ?? null])), path: card.rel, name: card.name,
+        field: labelOf(field), local: show(field, local), online: show(field, online), ...(note && { note }),
+      };
+      const side = typeof keep === "string" ? keep : keep[conflict.key];
+      if (!side) { result.conflicts.push(conflict); return false; }
+      if (field === "content") discarded.push(side === "local" ? conflict : { ...conflict, online: conflict.local });
+      if (side === "online") changed.push(labelOf(field));
+      return side === "online";
+    };
+
+    const mine = comparable(toJson(card, 0, cards)), theirs = comparable(e);
+    for (const field of Object.keys({ ...mine, ...theirs })) {
+      if (sameValue(mine[field], theirs[field])) continue;
+      const sides = { local: mine, online: theirs };
+      const isBaseOf = (side: Side, k: Known) => sameValue(comparable(k.entry)[field], sides[side][field]);
+      if (takeOnline(field, isBaseOf, mine[field], theirs[field])) setField(meta, field, e, card);
     }
+
+    const text = clean(e.content), last = known.at(-1);
+    const lists = last?.lists ?? (last?.path ? {} : listsOf(card, cards)); // an older export has no path and tells nothing about lists
+    if (text !== clean(render(card, cards))) {
+      const hasLists = Object.keys(lists).length > 0;
+      const restored = hasLists ? restoreLists(text, lists, body) : text;
+      const isBaseOf = (side: Side, k: Known) => side === "online" ? clean(k.entry.content) === text
+        : body === (hasLists ? restoreLists(clean(k.entry.content), k.lists ?? lists, body) : clean(k.entry.content));
+      const note = restored === undefined
+        ? "Its automatic list was edited on JanitorAI. The list comes from the short descriptions of the cards: keep yours and edit them there, or the text will no longer follow your cards."
+        : undefined;
+      if (restored !== body && takeOnline("content", isBaseOf, body, restored ?? text, note)) body = restored ?? text;
+    }
+
+    if (takeOrder) {
+      meta.order = regular ? e.priority : i + 1;
+      for (const k of ["priority", "insertion_order"]) if (regular || !(k in e)) delete meta[k]; else meta[k] = e[k];
+    }
+    imported.set(e, { entry: e, path: card.rel, ...(Object.keys(lists).length > 0 && { lists }) });
+    if (changed.length) result.messages.push(`${card.rel}: updated from JanitorAI (${changed.join(", ")})`);
+    if (body !== card.body || !sameValue(meta, card.meta)) toSave.push(new Card(card.rel, meta, body));
+  }
+  if (result.conflicts.length) return { ...result, messages: [] };
+
+  const wasHere = new Set(history.flat().map((k) => k.entry.id).filter(Boolean));
+  for (const card of toSave) universe.save(card);
+  result.updated = toSave.length;
+  for (const [i, e] of data.entries()) {
+    if (cardOf(e)) continue;
+    const meta = metaOf(e, i + 1, regular);
+    if (list(e.tags).length) meta.tags = e.tags;
+    const base = `_inbox/${slug(nameOf(e))}`;
+    let rel = `${base}.md`;
+    for (let n = 2; existsSync(universe.file(rel)); n++) rel = `${base}-${n}.md`;
+    universe.save(new Card(rel, meta, contentOf(e)));
+    imported.set(e, { entry: e, path: rel });
+    result.created++;
+    if (wasHere.has(e.id)) result.messages.push(`! "${nameOf(e)}" was deleted here but is still on JanitorAI: it is back in the inbox`);
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  for (const c of discarded) {
+    const file = join(".trash", stamp, c.path.replace(/\.md$/, ".txt"));
+    writeAtomic(join(universe.root, file), c.online + "\n");
+    result.messages.push(`${c.path}: the text you did not keep is in ${file}`);
   }
   universe.saveIds(universe.loadAll());
-  for (const [id, c] of matched) result.messages.push(`id linked: ${c.rel} -> ${id}`);
+  recordImport(universe, inOrder.map((e) => imported.get(e)!));
+  if (matched.size) result.messages.push(`${matched.size} card(s) linked to their id on JanitorAI`);
   const online = new Set(data.map((e) => e.id)), reattached = new Set(matched.values());
   for (const c of cards) {
     if (c.isEntry && !(c.id && online.has(c.id)) && !reattached.has(c)) {
@@ -163,4 +300,24 @@ export function importJson(universe: Universe, raw: unknown, acceptIds = false):
     }
   }
   return result;
+}
+
+/** Whether to take the online order. When it changed on both sides, the local one is kept and the user is told. */
+function mergeOrder(pairs: [Entry, Card][], cards: Card[], bases: Snapshot[], regular: boolean, messages: string[]): boolean {
+  const base = bases.at(-1) ?? [];
+  const position = new Map(ordered(cards).map((c, i) => [c, i]));
+  const baseOf = ([e, c]: [Entry, Card]) => knownAs(base, c, e.id);
+  const common = pairs.filter((p) => position.has(p[1]) && (!base.length || baseOf(p)));
+  const ids = (list: [Entry, Card][]) => list.map(([e]) => e.id).join("\n");
+  const online = ids(common), local = ids(common.toSorted((a, b) => position.get(a[1])! - position.get(b[1])!));
+  const before = ids(common.toSorted((a, b) => base.indexOf(baseOf(a)!) - base.indexOf(baseOf(b)!)));
+  const renumbered = !regular && common.some((p) =>
+    ["priority", "insertion_order"].some((k) => !sameValue(baseOf(p)?.entry[k], p[0][k])));
+  if (!common.length || (online === (base.length ? before : local) && !renumbered)) return false;
+  if (base.length && local !== before && local !== online) {
+    messages.push("! the order changed both here and on JanitorAI: yours is kept");
+    return false;
+  }
+  messages.push("order of the entries updated from JanitorAI");
+  return true;
 }

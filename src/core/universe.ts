@@ -26,6 +26,8 @@ export class Universe {
   readonly world: string;
   readonly out: string;
   readonly ids: string;
+  /** What was last exchanged with JanitorAI, see sync.ts. */
+  readonly sync: string;
 
   constructor(root: string) {
     this.root = resolve(root);
@@ -33,6 +35,7 @@ export class Universe {
     this.world = join(this.root, "world");
     this.out = join(this.root, "dist", "lorebook.json");
     this.ids = join(this.root, "dist", "ids.json");
+    this.sync = join(this.root, "dist", "sync.json");
   }
 
   /** Whether the folder really is a universe. */

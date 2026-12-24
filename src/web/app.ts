@@ -2,7 +2,7 @@ import type { CardView, Home, Preview, State } from "../api.js";
 import type { Meta } from "../core/card.js";
 import type { NewCard } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
-import type { ImportResult } from "../core/import.js";
+import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import type { FolderList, Opened, WorldInfo } from "../core/worlds.js";
 
 /** Unsaved changes to a card, on top of the file version identified by `hash`. */
@@ -595,11 +595,35 @@ async function copyJson(acceptIds = false): Promise<void> {
   }
 }
 
-async function importFile(data: unknown, acceptIds = false): Promise<void> {
-  const result = await api<ImportResult>("import", { data, acceptIds });
+/** Asks which version to keep of each field changed on both sides. Undefined if the user cancels. */
+async function settle(conflicts: ImportResult["conflicts"]): Promise<Record<string, Side> | undefined> {
+  const radios: HTMLInputElement[] = [];
+  const option = (key: string, side: Side, title: string, text: string) => {
+    const radio = h("input", { type: "radio", name: key, value: side, required: true });
+    radios.push(radio);
+    return h("label", { className: "version" }, h("span", {}, radio, title), h("pre", {}, text));
+  };
+  const all = (side: Side, label: string) => h("button", {
+    type: "button", onclick: () => { for (const r of radios) r.checked = r.value === side; },
+  }, label);
+  const confirmed = await ask("Changed on both sides", "Import",
+    h("p", {}, "These were edited both here and on JanitorAI since the last exchange. Choose what to keep. Nothing is imported yet."),
+    conflicts.length > 1 && h("div", { className: "actions" }, all("local", "Keep all mine"), all("online", "Take all from JanitorAI")),
+    h("div", { className: "report" }, ...conflicts.map((c) => h("fieldset", {},
+      h("legend", {}, `${c.name}: ${c.field}`), c.note !== undefined && h("p", {}, c.note),
+      h("div", { className: "versions" }, option(c.key, "local", "Mine", c.local), option(c.key, "online", "JanitorAI", c.online))))));
+  return confirmed ? Object.fromEntries(radios.filter((r) => r.checked).map((r) => [r.name, r.value as Side])) : undefined;
+}
+
+async function importFile(data: unknown, options: ImportOptions = {}): Promise<void> {
+  const result = await api<ImportResult>("import", { data, ...options });
+  if (result.conflicts.length) {
+    const keep = await settle(result.conflicts);
+    return keep && importFile(data, { ...options, keep });
+  }
   if (result.errors.length) {
     const retry = await ask("Nothing was imported", result.needsAcceptIds ? "Accept the new ids" : "OK", messageList(result.errors));
-    if (retry && result.needsAcceptIds) await importFile(data, true);
+    if (retry && result.needsAcceptIds) await importFile(data, { ...options, acceptIds: true });
     return;
   }
   await refresh();

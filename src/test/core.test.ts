@@ -106,17 +106,112 @@ test("everything from JanitorAI survives an import, an edit and an export", () =
   check(data.map((e, i) => ({ ...e, priority: 10, insertion_order: [5, 1, 5, 30][i] }))); // any other numbering
 });
 
-test("import links new ids to their cards and keeps the local text", () => {
-  const data = uploaded();
-  data[0]!.content = "Changed online";
+const cardNamed = (name: string) => u.loadAll().find((c) => c.name === name)!;
+const edit = (name: string, fields: Record<string, unknown>, body?: string) => {
+  const { rel } = cardNamed(name);
+  saveCard(u, rel, hash(u.read(rel)), { fields, body });
+};
+/** Edits an entry as the user would on JanitorAI. */
+const online = (data: Record<string, any>[], name: string, changes: (e: Record<string, any>) => void) => {
+  const e = data.find((x) => x.name === name)!;
+  changes(e);
+  return e;
+};
+
+test("the first import after an upload links the ids and brings the online edits", () => {
+  const data = uploaded(), local = u.loadAll();
+  online(data, "Odile Marsh", (e) => { e.content += " More."; e.activationScript = "return 1"; e.future = { a: 1 }; });
+  online(data, "Harbor", (e) => { e.content = e.content.replace("dusk", "midnight"); });
+  online(data, "Saltmere", (e) => { e.name = "Saltmere Isle"; e.content = "New. " + e.content; });
   const r = importJson(u, data);
-  assert.deepEqual([r.errors, r.updated, r.created], [[], 6, 0]);
-  const card = parseCard(ODILE, u.read(ODILE));
-  assert.equal(card.id, "id-1");
-  assert.match(card.body, /^Odile Marsh, 61/);
-  assert.ok(existsSync(u.file("_inbox/odile-marsh.conflict.txt")));
-  assert.match(u.read("areas/harbor/_index.md"), /\{\{pois\}\}/);
+  assert.deepEqual([r.errors, r.conflicts, r.updated, r.created], [[], [], 6, 0]);
+  const odile = cardNamed("Odile Marsh");
+  assert.deepEqual([odile.id, odile.meta.activationScript, odile.janitor], ["id-1", "return 1", { future: { a: 1 } }]);
+  assert.match(odile.body, / More\.$/);
+  assert.match(cardNamed("Harbor").body, /midnight[\s\S]*\n\{\{pois\}\}$/);
+  assert.match(cardNamed("Saltmere Isle").body, /^New\.[\s\S]*\n\{\{areas\}\}$/);
   assert.match(u.read("characters/bram-tillery.md"), /# "the last ferryman"/);
+  assert.equal(u.loadAll().length, local.length);
+  assert.deepEqual(exported().map((e) => e.content), data.map((e) => e.content));
+  assert.equal(importJson(u, exported()).updated, 0);
+});
+
+test("import keeps local edits, and merges edits of different fields", () => {
+  importJson(u, uploaded());
+  const data = exported();
+  edit("Bram Tillery", { keys: ["Bram", "boatman"] }, "Local text.");
+  edit("Net loft", { summary: "A new description" }); // changes the generated list of Harbor
+  online(data, "Bram Tillery", (e) => { e.probability = 50; e.enabled = false; });
+  online(data, "Harbor", (e) => { e.content = e.content.replace("dusk", "midnight"); });
+  const r = importJson(u, data);
+  assert.deepEqual([r.conflicts, r.updated], [[], 2]);
+  const bram = cardNamed("Bram Tillery");
+  assert.deepEqual([bram.keys, bram.body, bram.meta.probability, bram.enabled], [["Bram", "boatman"], "Local text.", 50, false]);
+  assert.match(exported()[2]!.content, /midnight[\s\S]*A new description/);
+});
+
+test("a field changed on both sides is asked for, and nothing is written meanwhile", () => {
+  importJson(u, uploaded());
+  const data = exported();
+  edit("Bram Tillery", {}, "Mine.");
+  online(data, "Bram Tillery", (e) => { e.content = "Theirs."; });
+  online(data, "Odile Marsh", (e) => { e.probability = 10; });
+  const asked = importJson(u, data), conflict = asked.conflicts[0]!;
+  assert.deepEqual([asked.conflicts.length, conflict.field, conflict.local, conflict.online], [1, "text", "Mine.", "Theirs."]);
+  assert.equal(cardNamed("Odile Marsh").meta.probability, undefined);
+  const mine = importJson(u, data, { keep: { [conflict.key]: "local" } });
+  assert.equal(cardNamed("Bram Tillery").body, "Mine.");
+  const saved = /is in (.*)$/.exec(mine.messages.find((m) => m.includes("did not keep"))!)![1]!;
+  assert.equal(readFileSync(join(dir, saved), "utf8"), "Theirs.\n");
+  assert.deepEqual(importJson(u, data).conflicts, []); // settled once and for all
+  online(data, "Bram Tillery", (e) => { e.content = "Theirs again."; });
+  importJson(u, data, { keep: "online" });
+  assert.equal(cardNamed("Bram Tillery").body, "Theirs again.");
+});
+
+test("an export that was never uploaded does not make local work look old", () => {
+  importJson(u, uploaded());
+  const data = exported();
+  edit("Bram Tillery", {}, "Local work.");
+  edit("Odile Marsh", {}, "More local work.");
+  exported(); // copied, never uploaded
+  online(data, "Bram Tillery", (e) => { e.content = "Theirs."; });
+  const r = importJson(u, data);
+  assert.deepEqual(r.conflicts.map((c) => c.name), ["Bram Tillery"]);
+  assert.equal(importJson(u, data, { keep: "local" }).errors.length, 0);
+  assert.equal(cardNamed("Odile Marsh").body, "More local work.");
+});
+
+test("a generated list edited online is asked for", () => {
+  const data = uploaded();
+  online(data, "Harbor", (e) => { e.content = e.content.replace("- Net loft: ", "- Net loft: HUGE "); });
+  const [conflict] = importJson(u, data).conflicts;
+  assert.match(conflict!.note!, /automatic list/);
+  importJson(u, data, { keep: "local" });
+  assert.match(cardNamed("Harbor").body, /\{\{pois\}\}$/);
+});
+
+test("an empty list keeps its placeholder when the text changes online", () => {
+  const rel = createCard(u, { name: "Salt Flats", kind: "area" });
+  const data = uploaded();
+  online(data, "Salt Flats", (e) => { e.content = "White and silent.\n\n" + e.content; });
+  assert.deepEqual(importJson(u, data).conflicts, []);
+  assert.match(u.read(rel), /White and silent\.[\s\S]*Points of Interest:\n\{\{pois\}\}\n$/);
+});
+
+test("the order follows JanitorAI unless it only changed here", () => {
+  importJson(u, uploaded());
+  const names = () => exported().map((e) => e.name), swap = (data: Record<string, any>[]) => {
+    [data[0], data[1]] = [data[1]!, data[0]!];
+    return data.map((e, i) => ({ ...e, priority: i + 1, insertion_order: (i + 1) * 100 }));
+  };
+  const before = names(), data = exported();
+  importJson(u, swap(data));
+  assert.deepEqual(names().slice(0, 2), [before[1], before[0]]);
+  const same = exported();
+  edit("Odile Marsh", { order: 0 });
+  importJson(u, same);
+  assert.equal(names()[0], "Odile Marsh");
 });
 
 test("import rejects missing and duplicate ids without writing", () => {
@@ -133,7 +228,7 @@ test("an id changed online stops the import unless accepted", () => {
   data[0]!.id = "new-id";
   const refused = importJson(u, data);
   assert.ok(refused.needsAcceptIds && refused.errors.length === 1);
-  assert.equal(importJson(u, data, true).errors.length, 0);
+  assert.equal(importJson(u, data, { acceptIds: true }).errors.length, 0);
   assert.equal(parseCard(ODILE, u.read(ODILE)).id, "new-id");
 });
 
