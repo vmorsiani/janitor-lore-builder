@@ -37,7 +37,7 @@ The same tool from the command line:
 
 The first time, choose **Create new world** or **Open existing world**. Later, the last world opens by itself. The menu under the world's name, at the top left, has everything else: new and recent worlds, a full check, the settings, import and copy.
 
-To start from an existing lorebook, create a world, then use **Import JSON** with the file downloaded from JanitorAI. The cards arrive in the inbox, at the bottom of the tree. Drag each one to **Characters**, to the world (it becomes an area) or to an area (it becomes one of its places). The **Folder** field of a card does the same. Do the areas first. Texts and ids are not changed, so an area that already lists its places by hand keeps that list: replace it with `{{pois}}` when you want it to follow your cards.
+To start from an existing lorebook, create a world, then use **Import JSON**: paste the JSON from JanitorAI's `<>` view, or load a file. The cards arrive in the inbox, at the bottom of the tree. Drag each one to **Characters**, to the world (it becomes an area) or to an area (it becomes one of its places). The **Folder** field of a card does the same. Do the areas first. Texts and ids are not changed, so an area that already lists its places by hand keeps that list: replace it with `{{pois}}` when you want it to follow your cards.
 
 The tree goes from the world to its areas, then to their places. The + next to an item adds something under it, and the arrow closes it. Drag a card to another area to move it. An area without places can be dragged elsewhere too. `Ctrl+S` saves the open card. The checks and the simulator use your unsaved text.
 

@@ -59,7 +59,7 @@ body.no-world .needs-world { display: none; }
 .folder[aria-pressed="true"] { background: var(--soft); font-weight: 600; }
 .badge { color: var(--accent); font-size: 12px; font-weight: 400; }
 .report { max-height: 50vh; overflow-y: auto; }
-.form-error { color: var(--error); }
+.form-error { color: var(--error); overflow-wrap: anywhere; }
 
 #connection { flex: 1; color: var(--error); }
 

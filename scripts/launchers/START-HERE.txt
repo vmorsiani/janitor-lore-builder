@@ -19,8 +19,8 @@ LORE BUILDER
    world". Keep the small window open while you work, and close it when you
    are done.
 
-To bring your lorebook: download its JSON from JanitorAI, then click
-"Import JSON". To send it back, click "Copy JSON" and paste it
+To bring your lorebook: copy its JSON in JanitorAI, then click "Import JSON"
+and paste it. To send it back, click "Copy JSON" and paste it
 in JanitorAI.
 
 Your worlds are folders on your computer, in "world-builder" in your home folder

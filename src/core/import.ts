@@ -24,7 +24,7 @@ function importErrors(data: Meta[], cards: Card[], universe: Universe): string[]
     const label = `entry ${i + 1} "${nameOf(e)}"`;
     if (typeof e.name !== "string" || !e.name.trim()) errors.push(`${label}: missing name`);
     if (typeof e.id !== "string" || !e.id.trim()) {
-      errors.push(`${label}: missing or invalid id (import the JSON downloaded from JanitorAI)`);
+      errors.push(`${label}: missing or invalid id (JanitorAI gives the ids: import the JSON from there)`);
     } else if (seen.has(e.id)) errors.push(`${label}: same id as ${seen.get(e.id)} (${e.id})`);
     else seen.set(e.id, label);
     if (e.selectiveLogic != null && !LOGIC[e.selectiveLogic as number]) {

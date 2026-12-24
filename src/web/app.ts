@@ -623,7 +623,7 @@ async function copyJson(acceptIds = false): Promise<void> {
       return;
     }
     const waiting = result.withoutId.length
-      ? ` ${result.withoutId.length} without an id: once uploaded, download the JSON from JanitorAI and import it here.` : "";
+      ? ` ${result.withoutId.length} without an id: once this is saved on JanitorAI, copy its JSON from there and import it here.` : "";
     toast(`${result.count} entries copied (~${result.tokens} tokens).${waiting}`);
   }
 }
@@ -663,8 +663,39 @@ async function importFile(data: unknown, options: ImportOptions = {}): Promise<v
     if (retry && result.needsAcceptIds) await importFile(data, { ...options, acceptIds: true });
     return;
   }
+  pastedJson = "";
   await refresh();
   await ask("Import done", "OK", h("p", {}, `${result.updated} card(s) updated, ${result.created} new in the inbox.`), messageList(result.messages));
+}
+
+/** What the user is importing, kept until it is imported so that an error never loses it. */
+let pastedJson = "";
+
+async function importWorld() {
+  const checkDrafts = () => { if (drafts.size) throw new Error(`Save or revert first: ${[...drafts.keys()].join(", ")}`); };
+  checkDrafts();
+  const text = h("textarea", {
+    value: pastedJson, rows: 12, required: true, autofocus: true, spellcheck: false, placeholder: "Paste the JSON here",
+    oninput: () => { pastedJson = text.value; }, onfocus: () => text.select(),
+  });
+  const file = h("input", { type: "file", accept: ".json,application/json", hidden: true });
+  file.onchange = () => void attempt(async () => {
+    const chosen = file.files?.[0];
+    if (!chosen) return;
+    text.value = pastedJson = await chosen.text();
+    file.value = ""; // so that the same file can be loaded again
+  });
+  await askUntilDone("Import JSON", "Import", [
+    h("p", {}, "Paste your lorebook's JSON from JanitorAI, or load it from a file. Nothing changes until you click Import."),
+    text, file,
+    h("div", {}, h("button", { type: "button", onclick: () => file.click() }, "Load from file…")),
+  ], async () => {
+    checkDrafts();
+    let data: unknown;
+    try { data = JSON.parse(text.value.replace(/^\uFEFF/, "")); }
+    catch (e) { throw new Error(`This JSON is incomplete or damaged, nothing was imported. Copy all of it, from the first character to the last. (${(e as Error).message})`); }
+    await importFile(data);
+  });
 }
 
 /** Asks for a name, then creates and opens the card. `dir`: see NewCard. */
@@ -815,7 +846,7 @@ function renderMenu(recent: WorldInfo[]) {
     ...(!worldOpen() ? [] : [
       h("h3", {}, state.name),
       item("Check world", checkWorld, problemSummary()), item("World settings…", worldSettings),
-      item("Import JSON…", () => $("import-file").click()), item("Copy JSON", () => copyJson()),
+      item("Import JSON…", importWorld), item("Copy JSON", () => copyJson()),
     ]),
     ...(!others.length ? [] : [h("h3", {}, "Recent worlds"), ...others.map((w) => {
       const button = item(w.name, () => openInPage(w.root));
@@ -851,17 +882,7 @@ async function showHome() {
 $("copy").onclick = () => void attempt(() => copyJson());
 $("filter").oninput = renderTree;
 $("sim-text").oninput = schedulePreview;
-$("import").onclick = () => $("import-file").click();
-$("import-file").onchange = () => void attempt(async () => {
-  const input = $<HTMLInputElement>("import-file"), file = input.files?.[0];
-  if (!file) return;
-  const text = await file.text();
-  input.value = "";
-  if (drafts.size) return toast(`Save or revert first: ${[...drafts.keys()].join(", ")}`);
-  let data: unknown;
-  try { data = JSON.parse(text.replace(/^﻿/, "")); } catch { return toast(`${file.name} is not valid JSON`); }
-  await importFile(data);
-});
+$("import").onclick = () => void attempt(importWorld);
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void attempt(() => save()); }
 });
