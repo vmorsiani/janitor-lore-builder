@@ -210,7 +210,7 @@ async function move(path: string, dir: string) {
   reveal(moved.path);
   await refresh();
   const name = nameOf(cardAt(moved.path) ?? card);
-  toast(dir === DRAFTS ? `${name} is now a draft: it is no longer exported` : dir === AREAS ? `${name} is now an area` : `${name} moved to ${folderLabel(dir)}`);
+  toast(dir === DRAFTS ? `${name} is now a draft: it is exported as disabled` : dir === AREAS ? `${name} is now an area` : `${name} moved to ${folderLabel(dir)}`);
 }
 
 async function remove(card: CardView) {
@@ -333,7 +333,7 @@ function cardButton(card: CardView): HTMLElement {
   },
     h("span", { className: "label" }, card.path === WORLD ? worldLabel() : nameOf(card)),
     drafts.has(card.path) && h("span", { className: "mark" }, "unsaved"),
-    isDraft(card.path) && h("span", { className: "mark", title: "Never exported" }, "draft"),
+    isDraft(card.path) && h("span", { className: "mark", title: "Exported as disabled" }, "draft"),
     isPoi(card.path) && !bodyOf(card).trim() && h("span", { className: "mark", title: "Only a line in the area's list" }, "list only"),
     level && h("span", { className: `mark ${level}`, title: own.map((p) => p.message).join("\n") }, level === "error" ? "error" : String(own.length)));
   button.setAttribute("role", "button");
@@ -412,9 +412,9 @@ function renderTree() {
         dir !== "" && dir !== "_inbox" && addButton(dir === "characters" ? "New character" : dir === DRAFTS ? "New draft" : `New card in ${label}`, () => createNew("card", dir))),
       dir === "_inbox" && h("p", { className: "hint" },
         `Drag each card to Characters, to ${worldLabel()} to make it an area, or to an area to make it one of its places. Or open it and change its Folder.`),
-      dir === DRAFTS && cards.length > 0 && h("p", { className: "hint" }, `Never exported. To publish one, drag it to Characters, to ${worldLabel()} or to an area.`),
+      dir === DRAFTS && cards.length > 0 && h("p", { className: "hint" }, `Exported as disabled: they never trigger. To publish one, drag it to Characters, to ${worldLabel()} or to an area.`),
       h("div", { className: "children" }, ...cards.map(cardButton),
-        !cards.length && h("div", { className: "empty" }, dir === DRAFTS ? "Drag a card here to stop exporting it" : "No card yet"))), dir)];
+        !cards.length && h("div", { className: "empty" }, dir === DRAFTS ? "Drag a card here to turn it off" : "No card yet"))), dir)];
   };
 
   const area = (folder: string) => {
@@ -562,7 +562,7 @@ function renderEditor() {
     banner,
     h("div", { className: "card-tools" },
       h("button", { className: "remove", title: "Remove", ariaLabel: "Remove", onclick: () => void attempt(() => remove(card)) }, trashIcon())),
-    isDraft(card.path) && h("p", { className: "hint" }, "Draft: never exported. Change its folder to publish it."),
+    isDraft(card.path) && h("p", { className: "hint" }, "Draft: exported as disabled, so it never triggers. Change its folder to publish it."),
     h("div", { className: "title" }, field("Name", textInput(card, "name", card.name))),
     h("div", { className: "row" },
       !world && field("Folder", folder, "wide"),
@@ -626,6 +626,7 @@ async function restore(item: Trashed) {
   reveal(path);
   await refresh();
   toast(path === item.path ? `${item.name} is back where it was`
+    : isDraft(path) ? `${item.name} is back in Drafts, as ${path.split("/").at(-1)}`
     : `${item.name} is in the inbox: ${isPoi(item.path) ? "its area is gone" : "its place is taken"}`);
 }
 
@@ -702,8 +703,8 @@ async function copyJson(acceptIds = false): Promise<void> {
   if (result.errors.length) {
     toast(`Not exported, ${result.errors.length} error(s) to fix: ${result.errors.map((e) => `${e.path}: ${e.message}`).join("; ")}`);
   } else if (result.idErrors.length) {
-    const accepted = await ask("Some entries will change or be gone", "Accept and copy",
-      h("p", {}, "JanitorAI recognizes entries by their id. Accept only if you meant to delete, replace or unpublish these:"),
+    const accepted = await ask("Some ids changed or are gone", "Accept and copy",
+      h("p", {}, "JanitorAI recognizes entries by their id. Accept only if you meant to delete or replace these:"),
       messageList(result.idErrors.map((p) => (p.path ? `${p.path}: ${p.message}` : p.message))));
     if (accepted) await copyJson(true);
   } else if (result.json) {
@@ -716,7 +717,7 @@ async function copyJson(acceptIds = false): Promise<void> {
     }
     const waiting = result.withoutId.length
       ? ` ${result.withoutId.length} without an id: once this is saved on JanitorAI, copy its JSON from there and import it here.` : "";
-    toast(`${result.count} entries copied (~${result.tokens} tokens).${waiting}`);
+    toast(`${result.count} entries copied${result.drafts ? `, with ${countOf(result.drafts, "draft")} disabled` : ""} (~${result.tokens} tokens).${waiting}`);
   }
 }
 

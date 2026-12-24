@@ -84,6 +84,17 @@ export const AREA_CARD = /^areas\/([^/]+)\/_index\.md$/;
 const isEmptyFolder = (dir: string, except?: string) => !readdirSync(dir, { recursive: true, withFileTypes: true })
   .some((f) => !f.isDirectory() && join(f.parentPath, f.name) !== except);
 
+/** A draft is exported with the tags of the folder it left. Once published, it takes those of its new folder. */
+function keepTags(universe: Universe, before: Card, target: string) {
+  const after = new Card(target, before.meta, before.body);
+  if (before.isDraft === after.isDraft) return;
+  const { tags, ...others } = before.meta;
+  if (after.isDraft && tags === undefined && before.tags.length) universe.save(new Card(target, { ...others, tags: before.tags }, before.body));
+  if (before.isDraft && after.folderTags.length && [["character"], ["location"]].some((t) => sameValue(t, tags))) {
+    universe.save(new Card(target, others, before.body));
+  }
+}
+
 /**
  * Moves a card to another folder of world/ and returns its new path.
  * In "areas", it becomes an area with its own folder. An area without places can become an ordinary card again.
@@ -104,6 +115,7 @@ export function moveCard(universe: Universe, rel: string, expected: string, dir:
   mkdirSync(dirname(to), { recursive: true });
   renameSync(from, to);
   if (area) rmSync(dirname(from), { recursive: true });
+  keepTags(universe, parseCard(rel, universe.read(target)), target);
   addMissingLists(universe);
   return target;
 }

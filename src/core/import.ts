@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { mkdirSync, renameSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Card, DEFAULTS, flat, LOGIC, LoreError, type Meta, sameValue, slug } from "./card.js";
 import { addMissingLists, freePath } from "./edit.js";
 import { listsOf, ordered, render, toJson } from "./export.js";
@@ -45,8 +46,7 @@ function matchNew(data: Entry[], cards: Card[], history: Snapshot[]) {
   const local = new Set(cards.map((c) => c.id).filter(Boolean));
   const online = new Set(data.map((e) => e.id));
   const todo = new Set(data.filter((e) => !local.has(e.id)));
-  // A draft without an id may have been exported, then uploaded, before it became a draft.
-  const free = new Set(cards.filter((c) => !c.id && (c.isEntry || (c.isDraft && history.some((s) => knownAs(s, c))))));
+  const free = new Set(cards.filter((c) => c.isEntry && !c.id));
   const lost = new Set(cards.filter((c) => c.isEntry && c.id && !online.has(c.id)));
   // The card may have changed since it was uploaded: its exported versions count too.
   const versions = new Map([...free, ...lost].map((c) =>
@@ -226,7 +226,7 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
   const bases = likelyBases(history, pairs);
   const takeOrder = mergeOrder(pairs, cards, bases, regular, result.messages);
 
-  const toSave: Card[] = [], discarded: Conflict[] = [], imported = new Map<Entry, Known>();
+  const toSave: Card[] = [], published = new Map<string, Entry>(), discarded: Conflict[] = [], imported = new Map<Entry, Known>();
   for (const [i, e] of data.entries()) {
     const card = cardOf(e);
     if (!card) continue;
@@ -250,12 +250,19 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
     };
 
     const mine = comparable(toJson(card, 0, cards)), theirs = comparable(e);
-    if (card.isDraft && !("tags" in card.meta)) mine.tags = theirs.tags; // implied by its next folder
     for (const field of Object.keys({ ...mine, ...theirs })) {
       if (sameValue(mine[field], theirs[field])) continue;
       const sides = { local: mine, online: theirs };
-      const isBaseOf = (side: Side, k: Known) => sameValue(comparable(k.entry)[field], sides[side][field]);
-      if (takeOnline(field, isBaseOf, mine[field], theirs[field])) setField(meta, field, e, card);
+      const turnedOn = card.isDraft && field === "enabled";
+      // Enabling a draft online gives back the JSON from before the draft. So the likely base proves nothing,
+      // only the fact that it was exported as disabled does.
+      const wasOff = turnedOn && history.some((s) => knownAs(s, card, e.id)?.entry.enabled === false);
+      const isBaseOf = (side: Side, k: Known) => turnedOn ? side === "online" && !wasOff
+        : sameValue(comparable(k.entry)[field], sides[side][field]);
+      const note = turnedOn ? "This draft is enabled on JanitorAI. Yours: it stays a draft, exported as disabled. JanitorAI's: it is published, and goes to the inbox to be sorted." : undefined;
+      if (!takeOnline(field, isBaseOf, mine[field], theirs[field], note)) continue;
+      setField(meta, field, e, card);
+      if (turnedOn) published.set(card.rel, e);
     }
 
     const text = clean(e.content), last = known.at(-1);
@@ -277,12 +284,19 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
     }
     imported.set(e, { entry: e, path: card.rel, ...(Object.keys(lists).length > 0 && { lists }) });
     if (changed.length) result.messages.push(`${card.rel}: updated from JanitorAI (${changed.join(", ")})`);
-    if (body !== card.body || !sameValue(meta, card.meta)) toSave.push(new Card(card.rel, meta, body));
+    if (body !== card.body || !sameValue(meta, card.meta) || published.has(card.rel)) toSave.push(new Card(card.rel, meta, body));
   }
   if (result.conflicts.length) return { ...result, messages: [] };
 
   const wasHere = new Set(history.flat().map((k) => k.entry.id).filter(Boolean));
   for (const card of toSave) universe.save(card);
+  for (const [draft, e] of published) {
+    const rel = freePath(universe, `_inbox/${draft.split("/").at(-1)!.replace(/\.md$/, "")}`);
+    mkdirSync(dirname(universe.file(rel)), { recursive: true });
+    renameSync(universe.file(draft), universe.file(rel));
+    imported.set(e, { ...imported.get(e)!, path: rel });
+    result.messages.push(`${draft}: published on JanitorAI, it is now ${rel}`);
+  }
   result.updated = toSave.length;
   for (const [i, e] of data.entries()) {
     if (cardOf(e)) continue;

@@ -41,7 +41,7 @@ To start from an existing lorebook, create a world, then use **Import JSON**: pa
 
 The tree goes from the world to its areas, then to their places. The + next to an item adds something under it, and the arrow of an area closes it. Drag a card to another area to move it. An area without places can be dragged elsewhere too. `Ctrl+S` saves the open card. The checks and the simulator use your unsaved text.
 
-**Drafts** are cards you are not ready to publish: they are never exported. Create one with the +, or drag a card there. To publish it, drag it to **Characters**, to the world or to an area, or change its **Folder**. A card keeps its id while it is a draft. If it was already on JanitorAI, your next export removes it from there: you are asked to confirm first. The inbox is only for sorting, its cards are exported like the others.
+**Drafts** are cards you are not ready to publish. They are exported with `enabled: false`, so nothing is missing from the JSON but they never trigger. Create one with the +, or drag a card there. To publish it, drag it to **Characters**, to the world or to an area, or change its **Folder**: it is enabled again, unless you had turned it off yourself. If a draft was enabled on JanitorAI, the next import asks whether to publish it. The inbox is only for sorting, its cards are exported like the others.
 
 Files may change on disk while the editor is open: the page follows, and asks what to do if you were editing the same card. **Remove** asks what to do with the places of an area: remove them too, or move them to the inbox. Removed cards go to the **Trash can**, at the bottom left, where you can restore them or empty it for good. On disk, it is `.trash/` in the world's folder, and it is never exported.
 
@@ -57,7 +57,7 @@ Files may change on disk while the editor is open: the page follows, and asks wh
         areas/<name>/_index.md              an area
         areas/<name>/poi/*.md               its places (POI)
         _inbox/*.md                         imported, to be sorted
-        _drafts/*.md                        never exported
+        _drafts/*.md                        exported as disabled
       dist/lorebook.json                    the generated export
       dist/ids.json                         the known ids
       dist/sync.json                        what was exchanged with JanitorAI, to merge online edits

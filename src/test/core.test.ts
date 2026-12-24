@@ -144,6 +144,10 @@ test("trash can: list, restore in place or in the inbox, empty", () => {
   remove(ODILE);
   createCard(u, { name: "Odile Marsh", kind: "card", dir: "characters" });
   assert.equal(restore(ODILE), "_inbox/odile-marsh.md"); // its place is taken
+  const draft = createCard(u, { name: "Tide clock", kind: "card", dir: "_drafts" });
+  remove(draft);
+  createCard(u, { name: "Tide clock", kind: "card", dir: "_drafts" });
+  assert.equal(restore(draft), "_drafts/tide-clock-2.md"); // never published by surprise
   assert.throws(() => restoreCard(u, "../world/_index.md"), /no longer/);
   remove(bell);
   emptyTrash(u);
@@ -170,42 +174,62 @@ test("import asks about the entries whose card is in the trash can", () => {
   assert.equal(importJson(u, data).created, 1); // nothing left to restore: back in the inbox
 });
 
-test("drafts are never exported, and are not checked", () => {
+const move = (rel: string, to: string) => moveCard(u, rel, hash(u.read(rel)), to);
+
+test("drafts are exported as disabled, and are not checked", () => {
   const rel = createCard(u, { name: "Tide clock", kind: "card", dir: "_drafts" }), before = exported();
   saveCard(u, rel, hash(u.read(rel)), { fields: { keys: [] }, body: "Unfinished." });
-  assert.deepEqual(exported(), before);
+  const after = exported(), r = build(u);
+  assert.deepEqual(after.slice(0, -1), before);
+  assert.deepEqual([after.at(-1)!.name, after.at(-1)!.enabled, r.count, r.drafts], ["Tide clock", false, 7, 1]);
   assert.deepEqual(lint(u.loadAll(), u.config()), []);
+  saveCard(u, rel, hash(u.read(rel)), { fields: { keys: ["tide clock"] } });
   assert.equal(simulate("the tide clock", u.loadAll()).total, 0);
-  moveCard(u, rel, hash(u.read(rel)), "characters");
-  assert.match(build(u).errors[0]!.message, /no key/);
 });
 
-test("a published card can become a draft, then be published again with its id", () => {
+test("a card that becomes a draft only changes `enabled`, and gets its own back once published", () => {
   importJson(u, uploaded());
-  const before = exported(), id = cardNamed("Odile Marsh").id, draft = "_drafts/odile-marsh.md";
-  moveCard(u, ODILE, hash(u.read(ODILE)), "_drafts");
-  const asked = build(u);
-  assert.equal(asked.json, undefined);
-  assert.deepEqual(asked.idErrors.map((p) => p.message.includes("Odile Marsh") && p.message.includes("draft")), [true]);
-  const without = JSON.parse(build(u, true).json!);
-  assert.deepEqual(without.map((e: any) => e.id), before.filter((e) => e.id !== id).map((e) => e.id));
-  assert.ok(build(u).json); // asked only once
+  for (const enabled of [true, false]) {
+    saveCard(u, ODILE, hash(u.read(ODILE)), { fields: { enabled } });
+    const file = u.read(ODILE), before = exported(), draft = move(ODILE, "_drafts");
+    const first = importJson(u, before); // the draft was not exported yet: nothing to ask
+    assert.deepEqual([first.errors, first.conflicts, first.updated, first.created], [[], [], 0, 0]);
+    const off = exported();
+    assert.deepEqual(off, before.map((e) => (e.name === "Odile Marsh" ? { ...e, enabled: false } : e)));
+    const r = importJson(u, off);
+    assert.deepEqual([r.errors, r.conflicts, r.updated, r.created, r.messages], [[], [], 0, 0, []]);
+    assert.equal(cardNamed("Odile Marsh").rel, draft);
+    assert.equal(move(draft, "characters"), ODILE);
+    assert.equal(u.read(ODILE), file);
+    assert.deepEqual(exported(), before);
+    assert.deepEqual(importJson(u, off).conflicts, []); // published here, not there yet
+    assert.deepEqual(exported(), before);
+  }
+});
 
-  const files = u.paths().length, r = importJson(u, without); // it is gone online: nothing to report
-  assert.deepEqual([r.errors, r.conflicts, r.trashed, r.messages, r.created], [[], [], [], [], 0]);
-  assert.equal(cardNamed("Odile Marsh").id, id);
-  const still = importJson(u, before); // it is still online: the draft stays a draft
-  assert.deepEqual([still.errors, still.conflicts, still.created, u.paths().length], [[], [], 0, files]);
+test("a draft enabled on JanitorAI: asks whether to publish it", () => {
+  importJson(u, uploaded());
+  const draft = move(ODILE, "_drafts"), data = exported(); // exported, but not imported again before the change
+  online(data, "Odile Marsh", (e) => { e.enabled = true; });
+  const { conflicts } = importJson(u, data);
+  assert.deepEqual(conflicts.map((c) => [c.path, c.field, c.local, c.online]), [[draft, "enabled", "false", "true"]]);
+  for (const f of ["world", "world.yaml", "dist"]) cpSync(join(dir, f), join(dir, "copy", f), { recursive: true });
+
+  importJson(u, data, { keep: "local" });
   assert.equal(cardNamed("Odile Marsh").rel, draft);
+  assert.deepEqual(importJson(u, data).conflicts, []); // asked only once
+  assert.equal(exported().find((e) => e.name === "Odile Marsh")!.enabled, false);
 
-  assert.equal(moveCard(u, draft, hash(u.read(draft)), "characters"), ODILE);
-  assert.deepEqual(exported(), before);
+  u = new Universe(join(dir, "copy"));
+  importJson(u, data, { keep: "online" });
+  assert.equal(cardNamed("Odile Marsh").rel, "_inbox/odile-marsh.md");
+  assert.ok(!existsSync(u.file(draft)));
+  assert.deepEqual(exported(), data);
 });
 
 test("a card uploaded before it had an id, then turned into a draft, gets its id", () => {
   const data = uploaded(), files = u.paths().length;
-  moveCard(u, ODILE, hash(u.read(ODILE)), "_drafts");
-  assert.equal(build(u).idErrors.length, 1);
+  move(ODILE, "_drafts");
   const r = importJson(u, data);
   assert.deepEqual([r.errors, r.conflicts, r.created, u.paths().length], [[], [], 0, files]);
   assert.equal(cardNamed("Odile Marsh").id, data.find((e) => e.name === "Odile Marsh")!.id);

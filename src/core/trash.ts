@@ -37,7 +37,7 @@ export function listTrash(universe: Universe): Trashed[] {
     .sort((a, b) => b.removedAt - a.removedAt || Number(AREA_CARD.test(b.path)) - Number(AREA_CARD.test(a.path)));
 }
 
-/** Puts a card back where it was, or in the inbox if its area is gone or its place is taken. Returns its path. */
+/** Puts a card back where it was, or in the inbox if its area is gone or its place is taken. A draft stays a draft. Returns its path. */
 export function restoreCard(universe: Universe, file: string): string {
   const item = listTrash(universe).find((t) => t.file === file && t.kind === "card");
   if (!item) throw new LoreError("This card is no longer in the trash can.");
@@ -47,7 +47,7 @@ export function restoreCard(universe: Universe, file: string): string {
   const area = /^areas\/[^/]+(?=\/)/.exec(path)?.[0], areaCard = AREA_CARD.exec(path)?.[1];
   const fits = !existsSync(universe.file(path)) && (!area || areaCard !== undefined || existsSync(universe.file(`${area}/_index.md`)));
   const name = areaCard ?? (path === "_index.md" ? "world" : path.split("/").at(-1)!.replace(/\.md$/, ""));
-  const target = fits ? path : freePath(universe, `_inbox/${name}`);
+  const target = fits ? path : freePath(universe, `${path.startsWith("_drafts/") ? "_drafts" : "_inbox"}/${name}`);
   mkdirSync(dirname(universe.file(target)), { recursive: true });
   renameSync(join(universe.trash, file), universe.file(target));
   const removal = join(universe.trash, file.split("/")[0]!);
