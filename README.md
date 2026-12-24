@@ -47,8 +47,8 @@ Files may change on disk while the editor is open: the page follows, and asks wh
       world/                                the cards, the only source
         _index.md                           the world itself (optional)
         characters/*.md
-        districts/<name>/_index.md          an area
-        districts/<name>/poi/*.md           its places (POI)
+        areas/<name>/_index.md              an area
+        areas/<name>/poi/*.md               its places (POI)
       dist/lorebook.json                    the generated export
       dist/ids.json                         the known ids
 

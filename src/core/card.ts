@@ -64,8 +64,8 @@ export class Card {
   get isIndex() { return this.file === "_index.md"; }
   /** The card of the world itself, at the root of world/. */
   get isWorld() { return this.rel === "_index.md"; }
-  /** An area. Its folder is still named districts/, so that older universes keep working. */
-  get isArea() { return /^districts\/[^/]+\/_index\.md$/.test(this.rel); }
+  /** An area: a folder of areas/, described by its _index.md. */
+  get isArea() { return /^areas\/[^/]+\/_index\.md$/.test(this.rel); }
   get isPoi() { return this.parts.at(-2) === "poi"; }
   /** Without a text, a POI is only a line in its area's list. */
   get isEntry() { return this.body !== ""; }
@@ -73,7 +73,7 @@ export class Card {
   /** Tags implied by the folder. */
   get folderTags(): string[] {
     if (this.isWorld) return ["world"];
-    return { characters: ["character"], districts: ["location"] }[this.parts[0]!] ?? [];
+    return { characters: ["character"], areas: ["location"] }[this.parts[0]!] ?? [];
   }
   get tags() { return "tags" in this.meta ? strings(this.meta.tags) : this.folderTags; }
 }

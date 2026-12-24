@@ -81,7 +81,7 @@ const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const WORLD = "_index.md";
 /** The card of an area or of the world: it describes its folder and stays in it. */
 const isIndex = (path: string) => path.split("/").at(-1) === "_index.md";
-const areaOf = (path: string) => /^districts\/[^/]+(?=\/)/.exec(path)?.[0];
+const areaOf = (path: string) => /^areas\/[^/]+(?=\/)/.exec(path)?.[0];
 const isPoi = (path: string) => folderOf(path).endsWith("/poi");
 
 const value = (card: CardView, field: string) => {
