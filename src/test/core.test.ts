@@ -73,11 +73,30 @@ test("areas: create, list by name without a summary, delete", () => {
   assert.match(u.read(rel), /\nPoints of Interest:\n\{\{pois\}\}\n$/);
   assert.match(exported().find((e) => e.name === "Saltmere")!.content, /\n- Salt Flats$/);
   assert.throws(() => createCard(u, { name: "Again", kind: "world" }), /already exists/);
-  assert.throws(() => moveCard(u, rel, hash(u.read(rel)), "characters"), /cannot be moved/);
+  assert.throws(() => moveCard(u, rel, hash(u.read(rel)), "areas/salt-flats/poi"), /has places/);
+  assert.throws(() => moveCard(u, "_index.md", hash(u.read("_index.md")), "characters"), /cannot be moved/);
   trashCard(u, rel, hash(u.read(rel)));
   assert.ok(!existsSync(u.file("areas/salt-flats")));
   trashCard(u, "areas/harbor/_index.md", hash(u.read("areas/harbor/_index.md")));
   assert.ok(existsSync(u.file("areas/harbor/poi/net-loft.md")));
+});
+
+test("an imported card can become an area, a place or a character, and come back", () => {
+  importJson(u, [{ id: "x", name: "Salt Flats", content: "White.", key: ["flats"], priority: 1, insertion_order: 100 },
+    { id: "y", name: "Tide Clock", content: "Ticks.", key: ["clock"], priority: 2, insertion_order: 200 }]);
+  const move = (rel: string, to: string) => moveCard(u, rel, hash(u.read(rel)), to);
+  const text = u.read("_inbox/salt-flats.md");
+  const area = move("_inbox/salt-flats.md", "areas");
+  assert.equal(area, "areas/salt-flats/_index.md");
+  assert.equal(u.read(area), text);
+  const poi = move("_inbox/tide-clock.md", "areas/salt-flats/poi");
+  assert.throws(() => move(area, "characters"), /has places/);
+  assert.equal(move(poi, "characters"), "characters/tide-clock.md");
+  assert.equal(move(area, "areas"), area);
+  assert.equal(move(area, "_inbox"), "_inbox/salt-flats.md");
+  assert.ok(!existsSync(u.file("areas/salt-flats")));
+  createCard(u, { name: "Salt Flats", kind: "area" });
+  assert.throws(() => move("_inbox/salt-flats.md", "areas"), /already exists/);
 });
 
 test("everything from JanitorAI survives an import, an edit and an export", () => {

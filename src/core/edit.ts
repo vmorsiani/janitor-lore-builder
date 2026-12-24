@@ -55,16 +55,32 @@ export function saveCard(universe: Universe, rel: string, expected: string, edit
   universe.save(applyEdit(parseCard(rel, readUnchanged(universe, rel, expected)), edit));
 }
 
-/** Moves a card to another folder of world/ and returns its new path. */
+const AREA_CARD = /^areas\/([^/]+)\/_index\.md$/;
+
+/** Whether a folder has no file left, apart from `except`. */
+const isEmptyFolder = (dir: string, except?: string) => !readdirSync(dir, { recursive: true, withFileTypes: true })
+  .some((f) => !f.isDirectory() && join(f.parentPath, f.name) !== except);
+
+/**
+ * Moves a card to another folder of world/ and returns its new path.
+ * In "areas", it becomes an area with its own folder. An area without places can become an ordinary card again.
+ */
 export function moveCard(universe: Universe, rel: string, expected: string, dir: string): string {
   readUnchanged(universe, rel, expected);
-  const target = `${dir}/${rel.split("/").at(-1)}`;
+  const area = AREA_CARD.exec(rel)?.[1], file = rel.split("/").at(-1)!;
+  if (!area && file === "_index.md") throw new LoreError("the world card cannot be moved");
+  const target = dir !== "areas" ? `${dir}/${area ? `${area}.md` : file}`
+    : area ? rel : `areas/${file.replace(/\.md$/, "")}/_index.md`;
   checkPath(target);
   if (target === rel) return rel;
-  if (rel.split("/").at(-1) === "_index.md") throw new LoreError("an area or world card cannot be moved");
-  if (existsSync(universe.file(target))) throw new LoreError(`${target} already exists`);
-  mkdirSync(dirname(universe.file(target)), { recursive: true });
-  renameSync(universe.file(rel), universe.file(target));
+  const from = universe.file(rel), to = universe.file(target);
+  if (area && (dir.startsWith(`areas/${area}/`) || !isEmptyFolder(dirname(from), from))) {
+    throw new LoreError("this area has places: move them elsewhere first");
+  }
+  if (existsSync(to)) throw new LoreError(`${target} already exists`);
+  mkdirSync(dirname(to), { recursive: true });
+  renameSync(from, to);
+  if (area) rmSync(dirname(from), { recursive: true });
   return target;
 }
 
@@ -77,8 +93,7 @@ export function trashCard(universe: Universe, rel: string, expected: string): st
   renameSync(universe.file(rel), target);
   // Without this, a deleted area would come back as an empty one.
   const dir = dirname(universe.file(rel));
-  const empty = !readdirSync(dir, { recursive: true, withFileTypes: true }).some((f) => !f.isDirectory());
-  if (empty && /^areas\/[^/]+\/_index\.md$/.test(rel)) rmSync(dir, { recursive: true });
+  if (AREA_CARD.test(rel) && isEmptyFolder(dir)) rmSync(dir, { recursive: true });
   return target;
 }
 
