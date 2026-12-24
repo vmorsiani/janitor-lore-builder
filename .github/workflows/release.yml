@@ -41,6 +41,7 @@ jobs:
           - { os: macos-latest, zip: mac-apple-silicon, start: start.command }
           - { os: ubuntu-latest, zip: linux, start: start.sh }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     defaults:
       run:
         shell: bash
@@ -49,10 +50,16 @@ jobs:
         with:
           name: zips
       - name: Extract into a folder with a space in its name
-        run: mkdir "my apps" && unzip -q lore-builder-*-${{ matrix.zip }}.zip -d "my apps"
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -Command "Expand-Archive lore-builder-*-${{ matrix.zip }}.zip 'my apps'"
+          else
+            unzip -q lore-builder-*-${{ matrix.zip }}.zip -d "my apps"
+          fi
       - name: Start it as a user would, and open the page
         run: |
           "./my apps/lore-builder/${{ matrix.start }}" --no-open > log.txt 2>&1 &
+          trap "kill $! || true" EXIT
           for i in $(seq 30); do
             if curl -sf http://localhost:4545/api/state; then break; fi
             sleep 1
