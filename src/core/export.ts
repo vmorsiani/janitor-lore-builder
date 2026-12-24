@@ -34,10 +34,11 @@ export function ordered(cards: Card[]): Card[] {
 
 export function toJson(card: Card, position: number, cards: Card[]): Meta {
   const entry: Meta = {
+    ...card.janitor,
     ...Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, k in card.meta ? card.meta[k] : v])),
     content: render(card, cards), name: card.name, tags: card.tags,
-    key: card.keys, keysRaw: card.keys.join(", "),
-    keysecondary: card.secondary, keysecondaryRaw: card.secondary.join(", "),
+    key: card.keys, keysRaw: card.keysRaw,
+    keysecondary: card.secondary, keysecondaryRaw: card.secondaryRaw,
     selectiveLogic: LOGIC.indexOf(card.logic),
     priority: card.meta.priority ?? position,
     insertion_order: card.meta.insertion_order ?? position * 100,

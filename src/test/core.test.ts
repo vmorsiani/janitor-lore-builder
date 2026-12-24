@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parseCard, formatCard } from "../core/card.js";
+import { DEFAULTS, parseCard, formatCard } from "../core/card.js";
 import { ConflictError, createCard, moveCard, saveCard, trashCard } from "../core/edit.js";
 import { build } from "../core/export.js";
 import { importJson } from "../core/import.js";
@@ -77,6 +77,33 @@ test("areas: create, list by name without a summary, delete", () => {
   assert.ok(!existsSync(u.file("areas/salt-flats")));
   trashCard(u, "areas/harbor/_index.md", hash(u.read("areas/harbor/_index.md")));
   assert.ok(existsSync(u.file("areas/harbor/poi/net-loft.md")));
+});
+
+test("everything from JanitorAI survives an import, an edit and an export", () => {
+  const plain = { ...DEFAULTS, tags: [], keysecondary: [], keysecondaryRaw: "", selectiveLogic: 0 };
+  const data: Record<string, any>[] = [
+    {
+      ...plain, id: "a", name: "Script", content: "Fog.", key: ["fog"], keysRaw: "fog", priority: 1, insertion_order: 100,
+      activationMode: "script", activationScript: "// night\nif (hour > 20) {\r\n\treturn \"yes\";   \n}\n---\n# 'end'\n",
+      extensions: { deep: { on: [1, 2.5, null, "yes"], "12:30": "2024-01-01" } },
+      inclusionGroupRaw: "weather:2", groupWeight: 40, prioritizeInclusion: true, probability: 35,
+    },
+    { ...plain, id: "b", name: "Regex", content: "Lamps.", key: ["/lamps?/i", "/fo{1,2}/"], keysRaw: "/lamps?/i,/fo{1,2}/", priority: 2, insertion_order: 200 },
+    { ...plain, id: "c", name: "Unknown", content: "Tide.", key: ["tide"], keysRaw: "tide", priority: 3, insertion_order: 300, future: { js: "x => x" }, summary: "theirs", order: 77, janitor: 1 },
+    { ...plain, id: "d", name: "No key", content: "Bell.", key: [], keysRaw: "", priority: 4, insertion_order: 400, activationScript: "return true" },
+  ];
+  const check = (entries: Record<string, any>[]) => {
+    const w = new Universe(mkdtempSync(join(dir, "w-")));
+    assert.deepEqual(importJson(w, entries).errors, []);
+    assert.deepEqual(JSON.parse(build(w).json!), entries);
+    for (const rel of w.paths()) saveCard(w, rel, hash(w.read(rel)), { fields: { summary: "mine" }, body: "Edited." });
+    assert.deepEqual(JSON.parse(build(w).json!), entries.map((e) => ({ ...e, content: "Edited." })));
+    return w;
+  };
+  const w = check(data);
+  saveCard(w, "_inbox/regex.md", hash(w.read("_inbox/regex.md")), { fields: { keys: ["lamp"] } });
+  assert.equal(JSON.parse(build(w).json!)[1].keysRaw, "lamp");
+  check(data.map((e, i) => ({ ...e, priority: 10, insertion_order: [5, 1, 5, 30][i] }))); // any other numbering
 });
 
 test("import links new ids to their cards and keeps the local text", () => {

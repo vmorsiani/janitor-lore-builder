@@ -31,6 +31,9 @@ export function applyEdit(card: Card, { fields, body }: Edit): Card {
     else if (EDITABLE[k]!(v)) meta[k] = v;
     else throw new LoreError(`invalid value for "${k}"`);
   }
+  // The stored text version of the keys is only right for the keys it came with.
+  if ("keys" in fields) delete meta.keysRaw;
+  if ("secondary" in fields) delete meta.keysecondaryRaw;
   return new Card(card.rel, meta, body ?? card.body);
 }
 

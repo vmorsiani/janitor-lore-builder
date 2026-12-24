@@ -91,7 +91,7 @@ function main(): number {
       for (const h of hits) {
         const blocked = h.triggered ? "" : `  (secondary keys found: ${h.secondary.join(", ") || "none"})`;
         console.log(`${h.triggered ? "OK     " : "BLOCKED"} ${h.name.padEnd(22)} ~${String(h.tokens).padStart(4)} tokens  `
-          + `via ${h.keys.join(", ") || "constant"}${blocked}`);
+          + `via ${h.keys.join(", ") || "constant"}${blocked}${h.scripted ? "  (its script is not simulated)" : ""}`);
       }
       console.log(`\nTotal injected: ~${total} tokens`);
       return 0;

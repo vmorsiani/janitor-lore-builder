@@ -27,7 +27,12 @@ export function lint(cards: Card[], config: Config): Problem[] {
       if (idOwner.has(c.id)) error(`same id as ${idOwner.get(c.id)}`);
       idOwner.set(c.id, c.rel);
     }
-    if (!c.keys.length && !c.constant) error("no key, it will never trigger");
+    const squash = (s: string) => s.replace(/[\s,]+/g, "");
+    if ((c.meta.keysRaw != null && squash(c.keysRaw) !== squash(c.keys.join()))
+      || (c.meta.keysecondaryRaw != null && squash(c.secondaryRaw) !== squash(c.secondary.join()))) {
+      warn("keysRaw or keysecondaryRaw does not match the keys: remove it if you changed the keys by hand");
+    }
+    if (!c.keys.length && !c.constant && !c.isScripted) error("no key, it will never trigger");
     const t = tokens(render(c, cards));
     if (t > config.maxTokens) warn(`~${t} tokens (limit ${config.maxTokens})`);
 

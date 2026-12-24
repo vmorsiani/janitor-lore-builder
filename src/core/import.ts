@@ -71,16 +71,25 @@ function matchNew(data: Entry[], cards: Card[]) {
 }
 
 /** The card header for a JanitorAI entry. */
-function metaOf(e: Entry, regular: boolean): Meta {
+function metaOf(e: Entry, position: number, regular: boolean): Meta {
   const meta: Meta = { name: e.name, id: e.id };
-  if (regular) meta.order = e.priority;
-  else for (const k of ["priority", "insertion_order"]) if (k in e) meta[k] = e[k];
+  meta.order = regular ? e.priority : position;
+  if (!regular) for (const k of ["priority", "insertion_order"]) if (k in e) meta[k] = e[k];
   meta.keys = list(e.key);
   if (list(e.keysecondary).length) meta.secondary = e.keysecondary;
   if (e.selectiveLogic) meta.logic = LOGIC[e.selectiveLogic as number];
-  for (const [k, v] of Object.entries(e)) {
-    if (!DERIVED.has(k) && !(k in DEFAULTS && sameValue(DEFAULTS[k], v))) meta[k] = v;
+  if (typeof e.keysRaw === "string" && e.keysRaw !== list(e.key).join(", ")) meta.keysRaw = e.keysRaw;
+  if (typeof e.keysecondaryRaw === "string" && e.keysecondaryRaw !== list(e.keysecondary).join(", ")) {
+    meta.keysecondaryRaw = e.keysecondaryRaw;
   }
+  const unknown: Meta = {};
+  for (const [k, v] of Object.entries(e)) {
+    if (DERIVED.has(k)) continue;
+    // In their own group, unknown fields cannot be mistaken for a field of the card, such as "summary".
+    if (!(k in DEFAULTS)) unknown[k] = v;
+    else if (!sameValue(DEFAULTS[k], v)) meta[k] = v;
+  }
+  if (Object.keys(unknown).length) meta.janitor = unknown;
   return meta;
 }
 
@@ -116,10 +125,12 @@ export function importJson(universe: Universe, raw: unknown, acceptIds = false):
 
   const matched = new Map([...linked, ...moved]);
   const byId = new Map(cards.filter((c) => c.id).map((c) => [c.id!, c]));
-  const regular = data.every((e) => typeof e.priority === "number" && e.insertion_order === e.priority * 100);
-  for (const e of data) {
+  // Usual exports number the entries from their position; any other numbering is kept as it is.
+  const regular = data.every((e) => typeof e.priority === "number" && e.insertion_order === e.priority * 100)
+    && new Set(data.map((e) => e.priority)).size === data.length;
+  for (const [i, e] of data.entries()) {
     const old = byId.get(e.id) ?? matched.get(e.id);
-    const meta = metaOf(e, regular);
+    const meta = metaOf(e, i + 1, regular);
     let body = contentOf(e).trim();
     if (old) {
       if (!sameValue(list(e.tags), old.folderTags)) meta.tags = list(e.tags);

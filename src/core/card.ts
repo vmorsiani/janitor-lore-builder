@@ -1,4 +1,4 @@
-import { Document, isCollection, isMap, parseDocument } from "yaml";
+import { Document, isCollection, isMap, isScalar, parseDocument, type Tags, visit } from "yaml";
 
 export type Meta = Record<string, unknown>;
 
@@ -25,7 +25,7 @@ export type Logic = (typeof LOGIC)[number];
 
 /** Card fields, on top of those in DEFAULTS. */
 export const FRIENDLY = ["name", "id", "order", "rank", "keys", "secondary", "logic", "tags", "summary",
-  "priority", "insertion_order"];
+  "priority", "insertion_order", "keysRaw", "keysecondaryRaw", "janitor"];
 
 export const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -55,6 +55,15 @@ export class Card {
   get keys() { return strings(this.meta.keys); }
   get secondary() { return strings(this.meta.secondary); }
   get logic() { return (this.meta.logic ?? "and_any") as Logic; }
+  /** JanitorAI's own text version of the keys, only stored when it is not simply the keys joined with commas. */
+  get keysRaw() { return String(this.meta.keysRaw ?? this.keys.join(", ")); }
+  get secondaryRaw() { return String(this.meta.keysecondaryRaw ?? this.secondary.join(", ")); }
+  /** JanitorAI fields that this tool does not know, exported exactly as they came. */
+  get janitor() { return (this.meta.janitor ?? {}) as Meta; }
+  /** Whether a script, and not only the keys, decides when the entry triggers. */
+  get isScripted() {
+    return Boolean(this.meta.activationScript) || (this.meta.activationMode ?? "standard") !== "standard";
+  }
   get summary() { return this.meta.summary ? String(this.meta.summary) : ""; }
   get order() { return numberOr(this.meta.order, Infinity); }
   get rank() { return numberOr(this.meta.rank, 9999); }
@@ -80,7 +89,11 @@ export class Card {
 
 const HEADER = /^---\s*\n([\s\S]*?)\n---[ \t]*(?:\n([\s\S]*))?$/;
 // YAML 1.1: a bare yes/no is a boolean, so such words get quoted when written.
-const YAML_OPTIONS = { version: "1.1" } as const;
+// Without its merge keys, so that a field named "<<" is an ordinary field.
+const YAML_OPTIONS = {
+  version: "1.1",
+  customTags: (tags: Tags) => tags.filter((t) => t !== "merge" && !(typeof t === "object" && t.tag === "tag:yaml.org,2002:merge")),
+} as const;
 
 function split(text: string): [head: string, body: string] {
   const m = HEADER.exec(text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"));
@@ -104,6 +117,9 @@ export function parseCard(rel: string, text: string): Card {
   for (const f of ["keys", "secondary", "tags"]) {
     if (meta[f] != null && !Array.isArray(meta[f])) throw new LoreError(`${f} must be a list, e.g. [a, b]`);
   }
+  if (meta.janitor != null && (typeof meta.janitor !== "object" || Array.isArray(meta.janitor))) {
+    throw new LoreError("janitor must be a group of fields");
+  }
   for (const f of ["order", "rank"]) {
     if (meta[f] != null && typeof meta[f] !== "number") throw new LoreError(`${f} must be a number`);
   }
@@ -118,11 +134,23 @@ export function formatCard(card: Card, previous?: string): string {
   for (const [k, v] of Object.entries(card.meta)) {
     if (k in before && sameValue(before[k], v)) continue;
     const node = doc.createNode(v);
-    if (isCollection(node)) node.flow = true;
+    if (isCollection(node)) {
+      node.flow = true;
+      // Punctuation and line breaks are only safe between quotes on a single line.
+      visit(node, { Scalar(_, item) {
+        if (typeof item.value === "string" && !/^[\p{L}\p{N} _.'-]*$/u.test(item.value)) item.type = "QUOTE_DOUBLE";
+      } });
+    }
+    if (isScalar(node) && typeof v === "string" && !v.trim()) node.type = "QUOTE_DOUBLE"; // only spaces or line breaks
     doc.set(k, node);
   }
   const head = doc.toString({ lineWidth: 0, singleQuote: true, flowCollectionPadding: false });
-  return `---\n${head.trimEnd()}\n---\n${card.body}\n`;
+  const text = `---\n${head.trimEnd()}\n---\n${card.body}\n`;
+  // Better to refuse than to lose something silently.
+  const { meta } = parseCard(card.rel, text);
+  const lost = Object.keys(card.meta).find((k) => !sameValue(meta[k], card.meta[k]));
+  if (lost) throw new LoreError(`${card.rel}: "${lost}" cannot be saved without changing it`);
+  return text;
 }
 
 export function slug(s: string): string {

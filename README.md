@@ -73,7 +73,9 @@ One Markdown file is one entry: a YAML header, then the text sent to the model.
 | `tags` | implied by the folder, only needed when different |
 | `id` | assigned by JanitorAI and added by `import`; never write or change it |
 
-Other JanitorAI fields (`probability`, `constant`, `enabled`...) can be added as they are when they differ from the default.
+Other JanitorAI fields (`probability`, `constant`, `enabled`, `activationScript`...) can be added as they are when they differ from the default.
+
+Nothing from JanitorAI is lost on the way. Scripts, inclusion groups and extensions are kept in the card and exported unchanged. Fields that this tool does not know go under `janitor:` in the card and are exported exactly as they came. The editor shows them under **Advanced**.
 
 - In an area's `_index.md`, `{{pois}}` is replaced with the list of its POIs that have a `summary`.
 - In the world's `_index.md`, `{{areas}}` is replaced with the list of areas, with their `summary` if they have one.
@@ -98,7 +100,7 @@ If the online text differs from a new card's, the card's text is kept and the ot
 
 ## Limits
 
-Tokens are estimated (4 characters = 1 token). The simulator imitates JanitorAI without guaranteeing the same behavior: it ignores scan depth, `minMessages`, `probability` and the token budget.
+Tokens are estimated (4 characters = 1 token). The simulator imitates JanitorAI without guaranteeing the same behavior: it does not run scripts, treats a key as plain text even if it is a regular expression, and ignores scan depth, `minMessages`, `probability` and the token budget.
 
 ## Development
 

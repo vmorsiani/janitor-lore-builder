@@ -10,6 +10,8 @@ export interface SimHit {
   keys: string[];
   secondary: string[];
   constant: boolean;
+  /** The entry also has a script or a special mode, which is not simulated. */
+  scripted: boolean;
 }
 
 function matches(key: string, text: string, card: Card): boolean {
@@ -30,7 +32,7 @@ export function simulate(text: string, cards: Card[]): { hits: SimHit[]; total: 
       and_any: secondary.length > 0, not_any: secondary.length === 0,
       and_all: secondary.length === c.secondary.length, not_all: secondary.length < c.secondary.length,
     }[c.logic];
-    hits.push({ path: c.rel, name: c.name, tokens: tokens(render(c, cards)), triggered, keys, secondary, constant: c.constant });
+    hits.push({ path: c.rel, name: c.name, tokens: tokens(render(c, cards)), triggered, keys, secondary, constant: c.constant, scripted: c.isScripted });
   }
   return { hits, total: hits.reduce((sum, h) => sum + (h.triggered ? h.tokens : 0), 0) };
 }

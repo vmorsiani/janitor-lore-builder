@@ -86,6 +86,10 @@ function ask(title: string, confirm: string, ...content: Child[]): Promise<boole
   });
 }
 
+/** Splits on commas, except inside a /regular expression/. */
+const splitKeys = (text: string) =>
+  [...text.matchAll(/\s*(\/(?:\\.|[^\\/])+\/[a-z]*(?=\s*(?:,|$))|[^,]+)/g)].map((m) => m[1]!.trim()).filter(Boolean);
+
 const messageList = (items: string[]) => h("ul", {}, ...items.map((i) => h("li", {}, i)));
 
 // --- Cards and drafts ---
@@ -415,7 +419,7 @@ function tagInput(card: CardView, name: string, label: string, inherited?: strin
     if (hadFocus) input.focus();
   };
   const commit = () => {
-    const typed = input.value.split(",").map((w) => w.trim()).filter(Boolean);
+    const typed = splitKeys(input.value);
     input.value = "";
     const next = [...new Set([...words(), ...typed])];
     if (typed.length && !same(next, words())) update(next);
@@ -424,10 +428,22 @@ function tagInput(card: CardView, name: string, label: string, inherited?: strin
     if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); commit(); }
     else if (e.key === "Backspace" && !input.value && words().length) update(words().slice(0, -1));
   };
-  input.oninput = () => { if (input.value.includes(",")) commit(); };
+  // In a regular expression, a comma may be part of it: wait for Enter.
+  input.oninput = () => { if (input.value.includes(",") && !input.value.trimStart().startsWith("/")) commit(); };
   input.onblur = () => { if (input.value.trim()) setTimeout(commit); };
   draw();
   return h("div", { className: "field" }, h("span", {}, label), box);
+}
+
+const EDITED_HERE = new Set(["name", "id", "order", "rank", "keys", "secondary", "logic", "tags", "summary", "keysRaw", "keysecondaryRaw",
+  "enabled", "constant", "matchWholeWords", "case_sensitive", "probability", "minMessages"]);
+
+/** Shows the JanitorAI fields that the form does not edit, such as scripts, so that users know they are safe. */
+function keptFields(card: CardView): HTMLElement | false {
+  const { janitor, ...own } = card.meta;
+  const kept = [...Object.entries(own).filter(([k]) => !EDITED_HERE.has(k)), ...Object.entries((janitor ?? {}) as Meta)];
+  return kept.length > 0 && h("div", { className: "field kept" }, h("span", {}, "Kept from JanitorAI and exported unchanged"),
+    ...kept.map(([k, v]) => h("pre", {}, `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)));
 }
 
 function renderEditor() {
@@ -485,7 +501,8 @@ function renderEditor() {
       h("div", { className: "row" },
         field("Probability (%)", numberInput(card, "probability", "100")),
         field("Minimum messages", numberInput(card, "minMessages", "0"))),
-      h("div", { className: "row" }, tagInput(card, "tags", "Tags", card.folderTags))),
+      h("div", { className: "row" }, tagInput(card, "tags", "Tags", card.folderTags)),
+      keptFields(card)),
     h("details", { open: isIndex(card.path) }, h("summary", {}, "Text as the model gets it"), rendered),
     h("div", { className: "path" }, `world/${card.path}`, h("br"), `id: ${card.meta.id ?? "none yet, JanitorAI assigns it on upload"}`)));
   renderActions();
@@ -533,6 +550,7 @@ function renderPanel() {
       h("span", { className: "status" }, hit.triggered ? `~${hit.tokens} tokens` : "blocked"),
       openButton(hit.path, hit.name),
       h("small", {}, hit.keys.length ? `matched ${hit.keys.join(", ")}` : "always active"),
+      hit.scripted && h("small", {}, "its script is not simulated"),
       !hit.triggered && h("small", {}, `secondary keys found: ${hit.secondary.join(", ") || "none"}`))),
     ...(typed ? [h("div", { className: "total" }, preview.hits.length ? `~${preview.total} tokens injected` : "No entry triggers.")] : []));
   $("problem-count").textContent = preview.problems.length ? `(${preview.problems.length})` : "";
