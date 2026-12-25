@@ -279,7 +279,7 @@ async function remove(card: CardView) {
   const inside = allInside(card.path);
   const kept = "You can restore it from the trash can, at the bottom left.";
   const note = [card, ...inside].some((c) => c.meta.id)
-    ? `${kept} JanitorAI knows these entries: you will be asked to confirm when copying the JSON.` : kept;
+    ? `${kept} JanitorAI knows these entries: you will be asked to confirm at the next export to JanitorAI.` : kept;
   let insideTo: InsideTo | undefined;
   if (inside.length) {
     insideTo = await choose<InsideTo>(`Remove ${nameOf(card)}: what about the cards inside?`, [
@@ -917,6 +917,17 @@ function download(name: string, json: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+type Delivery = "copy" | "download";
+const COPY = { label: "Copy to clipboard", value: "copy" as Delivery }, DOWNLOAD = { label: "Download", value: "download" as Delivery };
+const DONE: Record<Delivery, string> = { copy: "copied", download: "downloaded" };
+
+/** Copies or downloads an export. False if the user had to copy it by hand. */
+async function deliver(how: Delivery, fileName: string, json: string): Promise<boolean> {
+  if (how === "copy") return copyText(json, "the JSON", ", or export again and choose Download");
+  download(fileName, json);
+  return true;
+}
+
 const chainOption = () => {
   const chain = h("input", { type: "checkbox" });
   return { chain, content: [
@@ -933,20 +944,21 @@ async function showNotKept(result: { notKept: SillyTavernResult["notKept"] }) {
   }
 }
 
-async function downloadBot(bot: Bot) {
+async function exportBot(bot: Bot) {
   if (botDrafts.has(bot.file)) return toast("Save or revert this bot first");
   const lorebook = h("input", { type: "checkbox", checked: true }), { chain, content } = chainOption();
   const lorebookOptions = h("div", {}, ...content);
   lorebook.onchange = () => { lorebookOptions.hidden = !lorebook.checked; };
-  if (!await ask(`Download ${botName(bot)} for SillyTavern`, "Download",
-    h("p", {}, "In SillyTavern, open the characters panel, click Import Character from File and choose the downloaded file. It creates a new character each time."),
+  const how = await choose(`Export ${botName(bot)} to SillyTavern`, [DOWNLOAD, COPY],
+    h("p", {}, "In SillyTavern, open the characters panel, click Import Character from File and choose the downloaded file. It creates a new character each time. To change one that exists, copy the fields one by one."),
     h("label", { className: "checkbox" }, lorebook, `Include the lorebook of ${state.name}`),
-    lorebookOptions)) return;
+    lorebookOptions);
+  if (!how) return;
   if (lorebook.checked && drafts.size) return saveFirst();
   const result = await api<BotExport>("bot/export", { file: bot.file, withLorebook: lorebook.checked, chain: chain.checked });
   if (!result.json) return notExported(result.errors);
-  download(result.fileName, result.json);
-  toast(`${result.fileName} downloaded${lorebook.checked ? `, with ${result.count} lorebook entries` : ""}.`);
+  if (!await deliver(how, result.fileName, result.json)) return;
+  toast(`${botName(bot)} ${DONE[how]}${lorebook.checked ? `, with ${result.count} lorebook entries` : ""}.`);
   await showNotKept(result);
 }
 
@@ -1008,7 +1020,7 @@ function renderBotEditor() {
   $("editor").replaceChildren(h("div", { className: "form" },
     banner,
     h("div", { className: "card-tools" },
-      h("button", { onclick: () => void attempt(() => downloadBot(botAt(file) ?? bot)) }, "Download for SillyTavern…"),
+      h("button", { onclick: () => void attempt(() => exportBot(botAt(file) ?? bot)) }, "Export to SillyTavern…"),
       h("button", { className: "remove", title: "Remove", ariaLabel: "Remove", onclick: () => void attempt(() => removeBot(bot)) }, trashIcon())),
     h("div", { className: "title" }, field("Name", name)),
     total, ...fields("main"), greetingFields(file), actions,
@@ -1158,8 +1170,8 @@ function problemList(onOpen = () => {}): HTMLElement[] {
 // --- Header ---
 
 const EXPORTS = [
-  { label: "JanitorAI", note: "Copies the JSON, to paste there", action: () => exportToJanitor() },
-  { label: "SillyTavern", note: "Downloads a World Info file", action: () => exportToSillyTavern() },
+  { label: "JanitorAI", note: "Lorebook JSON, to paste there", action: () => exportToJanitor() },
+  { label: "SillyTavern", note: "World Info file, to import there", action: () => exportToSillyTavern() },
 ];
 
 const notExported = (errors: BuildResult["errors"]) =>
@@ -1169,31 +1181,38 @@ const saveFirst = () => toast(`Save or revert first: ${[...drafts.keys()].join("
 async function exportToSillyTavern(): Promise<void> {
   if (drafts.size) return saveFirst();
   const { chain, content } = chainOption();
-  if (!await ask("Export to SillyTavern", "Download",
-    h("p", {}, "In SillyTavern, open World Info (the book icon), click Import and choose the downloaded file. The world gets the name of the file."),
-    ...content)) return;
+  const how = await choose("Export to SillyTavern", [DOWNLOAD, COPY],
+    h("p", {}, "In SillyTavern, open World Info (the book icon), click Import and choose the downloaded file. The world gets the name of the file. There is no place to paste a copy there: it needs a file."),
+    ...content);
+  if (!how) return;
   const result = await api<SillyTavernResult>("build/sillytavern", { chain: chain.checked });
   if (!result.json) return notExported(result.errors);
-  download(result.fileName, result.json);
-  toast(`${result.fileName}: ${result.count} entries${result.disabled ? `, ${result.disabled} of them disabled` : ""} (~${result.tokens} tokens).`);
+  if (!await deliver(how, result.fileName, result.json)) return;
+  toast(`${result.count} entries ${DONE[how]}${result.disabled ? `, ${result.disabled} of them disabled` : ""} (~${result.tokens} tokens).`);
   await showNotKept(result);
 }
 
-async function exportToJanitor(acceptIds = false): Promise<void> {
+async function exportToJanitor(): Promise<void> {
   if (drafts.size) return saveFirst();
+  const how = await choose("Export to JanitorAI", [COPY, DOWNLOAD],
+    h("p", {}, "In JanitorAI, open the lorebook, switch to its <> view and paste the JSON over what is there. Then save."));
+  if (how) await buildForJanitor(how);
+}
+
+async function buildForJanitor(how: Delivery, acceptIds = false): Promise<void> {
   const result = await api<BuildResult>("build", { acceptIds });
   if (result.errors.length) {
     notExported(result.errors);
   } else if (result.idErrors.length) {
-    const accepted = await ask("Some ids changed or are gone", "Accept and copy",
+    const accepted = await ask("Some ids changed or are gone", "Accept and export",
       h("p", {}, "JanitorAI recognizes entries by their id. Accept only if you meant to delete or replace these:"),
       messageList(result.idErrors.map((p) => (p.path ? `${p.path}: ${p.message}` : p.message))));
-    if (accepted) await exportToJanitor(true);
+    if (accepted) await buildForJanitor(how, true);
   } else if (result.json) {
-    if (!await copyText(result.json, "the JSON", ", or use dist/lorebook.json")) return;
+    if (!await deliver(how, `${folderName(state.name) || "world"} - JanitorAI.json`, result.json)) return;
     const waiting = result.withoutId.length
       ? ` ${result.withoutId.length} without an id: once this is saved on JanitorAI, copy its JSON from there and import it here.` : "";
-    toast(`${result.count} entries copied${result.disabled ? `, ${result.disabled} of them disabled` : ""} (~${result.tokens} tokens).${waiting}`);
+    toast(`${result.count} entries ${DONE[how]}${result.disabled ? `, ${result.disabled} of them disabled` : ""} (~${result.tokens} tokens).${waiting}`);
   }
 }
 

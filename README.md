@@ -69,10 +69,10 @@ Files may change on disk while the editor is open: the page follows, and asks wh
 
 **Back up world**, in the menu, copies the whole world to `.backup/` in its folder, under the date and time. **Restore backup…** lists these copies by date and puts the world back as it was, after a copy of its current state, so that you can always come back. The export history and the trash can are restored too. Backups are never exported. They stay on the same disk: copy them elsewhere to be safe.
 
-**Export to** offers two targets:
+**Export to** offers two targets, each with **Copy to clipboard** and **Download**:
 
-- **JanitorAI** copies the JSON, ready to paste in its `<>` view.
-- **SillyTavern** downloads a World Info file, to import from its World Info panel. Activation scripts and placement have no equivalent there, and the editor lists the cards concerned. An option lets the text of a card trigger other cards: a card with a list can then bring everything in it. This export is one-way: importing from SillyTavern is not supported.
+- **JanitorAI**: the JSON to paste in its `<>` view.
+- **SillyTavern**: a World Info file, to import from its World Info panel, which only takes a file. Activation scripts and placement have no equivalent there, and the editor lists the cards concerned. An option lets the text of a card trigger other cards: a card with a list can then bring everything in it. This export is one-way: importing from SillyTavern is not supported.
 
 ### Bots
 
@@ -80,7 +80,7 @@ The **Bots** tab, above the filter, holds the characters you chat with. A bot is
 
 - The fields have the names that SillyTavern gives them, each with its size in tokens and a **Copy** button. The total at the top is what every message costs.
 - **Make a bot from this card**, on a character card, starts the description with the text of that card.
-- **Download for SillyTavern** makes a character file, with the lorebook inside if you want. SillyTavern then offers to import that lorebook when you open the character.
+- **Export to SillyTavern** makes a character file, with the lorebook inside if you want. SillyTavern then offers to import that lorebook when you open the character.
 
 Bots are included in the backups, and a removed one goes to the trash can.
 
