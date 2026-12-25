@@ -9,7 +9,7 @@ Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown car
 - Bots next to the world: write the character you chat with, field by field, then copy it or download it for SillyTavern
 - Export to SillyTavern too, as a World Info file
 - Import and export of the JanitorAI JSON that keeps every setting of your entries: ids, activation scripts, and even the settings this tool does not know
-- No database and no account: it reads and writes your files, and only listens on your own machine
+- No database and no account: it reads and writes your files, and only listens on your own machine, unless you let other devices in
 
 **Type a message to see which entries it triggers, and why:**
 
@@ -18,6 +18,10 @@ Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown car
 **Edited the same card here and on JanitorAI? You choose what to keep:**
 
 ![An import shows both versions of a text side by side, with the differences underlined](docs/images/import.png)
+
+**Write the characters you chat with too, and take them to SillyTavern with their lorebook:**
+
+![A bot, field by field, each with its size in tokens and a Copy button](docs/images/bots.png)
 
 ## Download
 
