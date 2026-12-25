@@ -84,10 +84,11 @@ The **Bots** tab, above the filter, holds the characters you chat with. A bot is
 
 - The fields have the names that SillyTavern gives them, each with its size in tokens and a **Copy** button. The total at the top is what every message costs.
 - **Make a bot from this card**, on a character card, starts the description with the text of that card.
-- **Character's Note** is for what the model must keep in mind in a long chat, such as the pace or the length of the replies. SillyTavern puts it again near the latest messages at every reply. It is `character_note` in the file.
+- **Character's Note** is for what the model must keep in mind in a long chat, such as the pace, or when to stop and let you answer. SillyTavern puts it again near the latest messages at every reply. **Insert a starter note** gives one that suits most bots, to adapt. It is `character_note` in the file.
 - **Recommended persona** tells people who the bot is written for, if you want: they are free to play someone else. **Insert an outline** gives lines to fill in, and those left empty are not exported. The export to SillyTavern adds it at the end of the Creator's Notes, which people see and the model does not get. It is `recommended_persona` in the file.
 - Drop an image on the bot, PNG, JPEG or WebP, to make it its avatar.
 - **Export to SillyTavern** makes a character file, with the lorebook inside if you want: a PNG to drag onto the SillyTavern page, or a JSON if the bot has no image. Anyone who gets the file can read all that is inside. SillyTavern then offers to import that lorebook when you open the character.
+- **To update a bot that is already in SillyTavern**, and keep its chats, open the character there and choose **More… > Replace / Update > Replace with File**. Then choose **Import Card Lore** in the same menu: until then, the character has no lorebook. What you changed in this character in SillyTavern is lost.
 - **Leave out this bot's own card**, in that export, is on by default when a card has the same name as the bot: the description of the bot already says who the character is, so their card would only repeat it. The card stays in the world, and those inside it are still exported. This lorebook is then named after the bot too, so that SillyTavern does not replace the whole world with it.
 
 Bots are included in the backups, and a removed one goes to the trash can.

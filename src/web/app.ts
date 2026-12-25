@@ -1,6 +1,6 @@
 import type { CardView, Home, Preview, State } from "../api.js";
 import type { Meta } from "../core/card.js";
-import { BOT_FIELDS, type BotField, filledPersona, GREETINGS, PERSONA, PERSONA_OUTLINE } from "../core/bot-fields.js";
+import { BOT_FIELDS, type BotField, filledPersona, GREETINGS, PERSONA } from "../core/bot-fields.js";
 import type { Bot } from "../core/bots.js";
 import type { Backup } from "../core/backup.js";
 import { diffWords, type Piece } from "../core/diff.js";
@@ -1001,7 +1001,12 @@ async function exportBot(bot: Bot) {
     ...content);
   lorebook.onchange = () => { lorebookOptions.hidden = !lorebook.checked; };
   const how = await choose(`Export ${botName(bot)} to SillyTavern`, [DOWNLOAD, COPY],
-    h("p", {}, "Drag the downloaded file onto the SillyTavern page, or use Import Character from File in its characters panel. The bot is then in that panel; open it to get its lorebook. Each import creates a new character. To change one that exists, copy the fields one by one."),
+    h("p", {}, "Drag the downloaded file onto the SillyTavern page, or use Import Character from File in its characters panel. The bot is then in that panel; open it to get its lorebook. Each import creates a new character."),
+    h("details", {}, h("summary", {}, "Already in SillyTavern? Update it and keep its chats"),
+      h("ol", {},
+        h("li", {}, "Open the character there. In its panel, choose More…, then Replace / Update, then Replace with File, and pick the new file. What you changed in this character in SillyTavern is lost, not its chats."),
+        h("li", {}, "In the same menu, choose Import Card Lore. Until then, the character has no lorebook.")),
+      h("p", { className: "hint" }, `The lorebook is named ${state.name}, or ${state.name} for ${botName(bot)} without the bot's own card. If you change that option, the lorebook of the other name stays in the World Info of SillyTavern: delete it there if nothing else uses it.`)),
     h("p", {}, bot.image !== undefined ? "The file is the image of the bot, with the character hidden inside." : "Without an image, the file is a JSON and the character has no avatar. Add an image to get a PNG."),
     h("label", { className: "checkbox" }, lorebook, `Include the lorebook of ${state.name}`),
     lorebookOptions,
@@ -1066,7 +1071,7 @@ function imageField(file: string): HTMLElement {
 
 const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
 
-function botField(file: string, { key, label, hint, rows }: BotField): HTMLElement {
+function botField(file: string, { key, label, hint, rows, start }: BotField): HTMLElement {
   const bot = botAt(file)!, id = `bot-${key}`;
   const text = h("textarea", { id, rows, value: botText(bot, key), oninput: () => changeBot(file, key, text.value) });
   const count = h("span", { className: "mark" });
@@ -1074,19 +1079,20 @@ function botField(file: string, { key, label, hint, rows }: BotField): HTMLEleme
   const copy = h("button", { type: "button", ariaLabel: `Copy ${label}`, onclick: () => void attempt(async () => {
     if (await copyText(toCopy(), label)) toast(`${label} copied`);
   }) }, "Copy");
-  const outline = key === PERSONA && h("button", { type: "button", onclick: () => {
-    text.value = PERSONA_OUTLINE;
+  const insert = start && h("button", { type: "button", onclick: () => {
+    text.value = start.text;
     changeBot(file, key, text.value);
+    const firstLine = start.text.split("\n")[0]!.length;
     text.focus();
-    text.setSelectionRange(PERSONA_OUTLINE.indexOf("\n"), PERSONA_OUTLINE.indexOf("\n"));
-  } }, "Insert an outline");
+    text.setSelectionRange(firstLine, firstLine);
+  } }, start.button);
   counters.push(() => {
     const used = toCopy();
     count.textContent = used ? `~${tokensOf(used)} tokens` : "";
     copy.disabled = !used;
-    if (outline) outline.hidden = text.value.trim() !== "";
+    if (insert) insert.hidden = text.value.trim() !== "";
   });
-  return h("div", { className: "field" }, h("div", { className: "bot-label" }, h("label", { htmlFor: id }, label), count, outline, copy),
+  return h("div", { className: "field" }, h("div", { className: "bot-label" }, h("label", { htmlFor: id }, label), count, insert, copy),
     text, h("p", { className: "hint" }, hint));
 }
 /** Update the token counts and copy buttons of the open form. */
