@@ -24,7 +24,8 @@ export function filledPersona(text: string): string {
 
 /** A note that suits most bots, for their author to adapt. */
 export const STARTER_NOTE = "Let {{char}} talk: their own words lead, with light narration around them. Closeness grows slowly, over many scenes. "
-  + "As soon as {{user}} is asked something, meets someone or has to act, end the reply there and wait. Never write what {{user}} says or does, and never skip ahead.";
+  + "Small new details keep the story alive. Never repeat the pattern of the last replies; when a scene has run its course, let it end naturally and drift into the next one. "
+  + "As soon as {{user}} is asked something, meets someone or has to act, end the reply there and wait. Never write what {{user}} says or does.";
 
 /** `always`: part of every message sent to the model, as the name is. `start`: a text offered while the field is empty. */
 export const BOT_FIELDS: BotField[] = [
