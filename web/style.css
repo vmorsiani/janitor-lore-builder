@@ -136,8 +136,14 @@ aside { border-left: 1px solid var(--line); display: flex; flex-direction: colum
 .row .field { flex: 1 1 120px; }
 .row .wide { flex: 3 1 260px; }
 .body { min-height: 260px; line-height: 1.55; }
-.list-help { display: flex; align-items: center; gap: 10px; margin-top: -6px; color: var(--muted); font-size: 12px; }
-.list-help select { flex: none; }
+.list-menu { align-self: flex-start; font-size: 12px; margin-top: 4px; }
+.text-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+button.help { width: 20px; height: 20px; padding: 0; border-radius: 50%; font-size: 12px; font-weight: 600; line-height: 1; }
+button.help[aria-expanded="true"] { background: var(--soft); border-color: var(--accent); }
+.text-help { padding: 10px 12px; margin-bottom: 4px; background: var(--soft); border-radius: 6px; font-size: 13px; }
+.text-help p { margin: 0; }
+.text-help ul { margin: 8px 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.text-help li button { font: 12px ui-monospace, monospace; padding: 2px 6px; margin-right: 4px; }
 .path { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .count { float: right; font-variant-numeric: tabular-nums; }
 .count.over { color: var(--error); font-weight: 600; }

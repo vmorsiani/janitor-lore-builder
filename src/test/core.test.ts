@@ -84,6 +84,13 @@ test("a list of one type, in any card", () => {
   assert.equal(listed("Saltmere"), "All.\n\nCharacters:\n- Bram Tillery\n- Odile Marsh\nLocations:\n- Harbor\n- Cliff-top\nFactions:\n- Ferry Guild");
 });
 
+test("the token limit counts the lists", () => {
+  const warned = () => lint(u.loadAll(), u.config()).filter((p) => p.path === HARBOR && /tokens/.test(p.message)).length;
+  assert.equal(warned(), 0);
+  saveCard(u, LOFT, hash(u.read(LOFT)), { fields: { summary: "long ".repeat(300) } });
+  assert.equal(warned(), 1);
+});
+
 test("checks report a list of an unknown type", () => {
   const messages = (body: string) => {
     saveCard(u, HARBOR, hash(u.read(HARBOR)), { fields: {}, body });

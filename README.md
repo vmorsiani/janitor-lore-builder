@@ -107,7 +107,7 @@ Nothing from JanitorAI is lost on the way. Scripts, inclusion groups and extensi
     Locations:
     - Ticket booth: Painted hut at the end of the quay, open at dawn and at dusk
 
-To choose what goes where, `{{children:character}}` lists only the characters, `{{children:location}}` only the locations, and so on with any type. A text can have several lists. In the editor, **Insert a list** under the text writes them for you. The checks warn about a type that does not exist.
+To choose what goes where, `{{children:character}}` lists only the characters, `{{children:location}}` only the locations, and so on with any type. A text can have several lists. In the editor, the **?** above the text explains them, and **Insert a list** under it writes them for you. The checks warn about a type that does not exist.
 
 When a list has a single type, a line written just above it is used as the heading instead. In the card of the world, `{{children}}` lists all the cards directly in the sections, which can be long: a new world starts with `{{children:location}}`.
 
@@ -153,7 +153,7 @@ The first worlds used to have areas (`areas/<name>/_index.md`) with places (`poi
 
 ## Limits
 
-Tokens are estimated (4 characters = 1 token). The simulator imitates JanitorAI without guaranteeing the same behavior: it does not run scripts, treats a key as plain text even if it is a regular expression, and ignores scan depth, `minMessages`, `probability` and the token budget.
+Tokens are estimated (4 characters = 1 token), always on the text as the model gets it, with its lists. The simulator imitates JanitorAI without guaranteeing the same behavior: it does not run scripts, treats a key as plain text even if it is a regular expression, and ignores scan depth, `minMessages`, `probability` and the token budget.
 
 ## Development
 

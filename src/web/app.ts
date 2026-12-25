@@ -678,22 +678,49 @@ function placeInput(card: CardView): HTMLSelectElement {
   return select;
 }
 
-/** Explains the automatic lists, and inserts one in the text so that nobody has to learn how to write it. */
-function listHelp(card: CardView, body: HTMLTextAreaElement): HTMLElement {
+/** Writes an automatic list where the cursor is. */
+function insertList(card: CardView, body: HTMLTextAreaElement, list: string) {
+  body.setRangeText(list, body.selectionStart, body.selectionEnd, "end");
+  changeBody(current(card), body.value);
+  body.focus();
+}
+
+/** Inserts an automatic list of any type, so that nobody has to learn how to write it. */
+function listMenu(card: CardView, body: HTMLTextAreaElement): HTMLElement {
   const used = [...new Set(state.cards.map((c) => { const tags = tagsOf(c); return tags[mainTag(tags)]?.trim() ?? ""; }))];
   const tags = [...SECTIONS.map((s) => s.tag), ...used.filter((t) => t && !sectionNamed(t) && !/[{}]/.test(t))];
-  const select = h("select", { ariaLabel: "Insert a list" }, h("option", { value: "" }, "Insert a list…"),
+  const select = h("select", { className: "list-menu", ariaLabel: "Insert a list" }, h("option", { value: "" }, "Insert a list…"),
     h("option", { value: "{{children}}" }, "All types"),
     ...tags.map((t) => h("option", { value: listOf(t) }, `${typeOf([t]).icon} ${typeOf([t]).label} only`)));
-  select.onchange = () => {
-    body.setRangeText(select.value, body.selectionStart, body.selectionEnd, "end");
-    select.value = "";
-    changeBody(current(card), body.value);
-    body.focus();
-  };
-  return h("div", { className: "list-help" }, select, h("span", {},
-    `{{children}} becomes the list of ${card.path === WORLD_CARD ? "all the cards directly in the sections" : "all the cards directly inside this one"}. {{children:character}} keeps only one type.`));
+  select.onchange = () => { insertList(card, body, select.value); select.value = ""; };
+  return select;
 }
+
+/** The text of the card, with a "?" that explains the automatic lists. */
+function textField(card: CardView, label: string): HTMLElement {
+  const world = card.path === WORLD_CARD;
+  const body = h("textarea", { className: "body", id: "card-text", value: bodyOf(card) });
+  body.oninput = () => changeBody(current(card), body.value);
+  const example = (list: string, meaning: string) => h("li", {},
+    h("button", { type: "button", title: "Insert it in the text", onclick: () => insertList(card, body, list) }, list), ` ${meaning}`);
+  const help = h("div", { className: "text-help", id: "text-help", hidden: !helpOpen },
+    h("p", {}, `Automatic lists: write one of these in the text, or click it, and the model gets the list of the cards directly ${world ? "in the sections" : "inside this card"} instead.`),
+    h("ul", {},
+      example("{{children}}", "all of them, grouped by type"),
+      example("{{children:location}}", "only the locations"),
+      example("{{children:character}}", "only the characters, and so on with any type: item, faction, event…")),
+    h("p", {}, "Each line of the list is a card's name and its short description. It stays up to date by itself, and leaves out the cards that are off. The result is below, in “Text as the model gets it”."));
+  const button = h("button", {
+    type: "button", className: "help", title: "How to list the cards inside", ariaLabel: "How to list the cards inside", ariaExpanded: String(helpOpen),
+    onclick: () => { helpOpen = !helpOpen; help.hidden = !helpOpen; button.ariaExpanded = String(helpOpen); },
+  }, "?");
+  button.setAttribute("aria-controls", help.id);
+  return h("div", { className: "field" },
+    h("div", { className: "text-label" }, h("label", { htmlFor: body.id }, label), button),
+    help, body,
+    (world || allInside(card.path).length > 0 || LIST.test(bodyOf(card))) && listMenu(card, body));
+}
+let helpOpen = false;
 
 function renderEditor() {
   const card = cardAt(openPath);
@@ -709,8 +736,6 @@ function renderEditor() {
   }
   const world = card.path === WORLD_CARD, parent = parentOf(card.path), by = offBy(card.path);
   const textLabel = !world && !allInside(card.path).length && parent ? "Text sent to the model (empty: only a line in the list of the card that contains it)" : "Text sent to the model";
-  const body = h("textarea", { className: "body", value: bodyOf(card) });
-  body.oninput = () => changeBody(current(card), body.value);
   const logic = h("select", { value: "" }, ...Object.entries(LOGIC_LABELS).map(([v, label]) => h("option", { value: v }, label)));
   logic.value = String(value(card, "logic") ?? "and_any");
   logic.onchange = () => change(current(card), "logic", logic.value === "and_any" ? null : logic.value);
@@ -737,9 +762,7 @@ function renderEditor() {
     tagInput(card, "keys", "Keys that trigger the entry"),
     tagInput(card, "secondary", "Secondary keys"),
     field("With secondary keys, trigger only if", logic),
-    h("label", { className: "field" },
-      h("span", {}, textLabel, count), body),
-    (world || allInside(card.path).length > 0 || LIST.test(bodyOf(card))) && listHelp(card, body),
+    textField(card, textLabel),
     actions,
     h("details", { open: detailsOpen, ontoggle: (e) => { detailsOpen = (e.target as HTMLDetailsElement).open; } },
       h("summary", {}, "Advanced"),
@@ -751,7 +774,7 @@ function renderEditor() {
         field("Minimum messages", numberInput(card, "minMessages", "0"))),
       h("div", { className: "row" }, tagInput(card, "tags", "Tags", card.folderTags)),
       keptFields(card)),
-    h("details", { open: LIST.test(bodyOf(card)) }, h("summary", {}, "Text as the model gets it"), rendered),
+    h("details", { open: LIST.test(bodyOf(card)) }, h("summary", {}, "Text as the model gets it", count), rendered),
     h("div", { className: "path" }, `world/${card.path}`, h("br"), `id: ${card.meta.id ?? "none yet, JanitorAI assigns it on upload"}`)));
   renderActions();
   renderCount();
