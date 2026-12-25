@@ -8,6 +8,7 @@ import { backUp, listBackups, restoreBackup } from "../core/backup.js";
 import { createBot, imagePath, listBots, removeBot, restoreBot, saveBot, setBotImage } from "../core/bots.js";
 import { ConflictError } from "../core/edit.js";
 import { build } from "../core/export.js";
+import { PERSONA_OUTLINE } from "../core/bot-fields.js";
 import { cleanPng, withCharacter } from "../core/png.js";
 import { buildSillyTavern, exportBot } from "../core/sillytavern.js";
 import { listTrash } from "../core/trash.js";
@@ -142,4 +143,17 @@ test("the character's note is exported where SillyTavern reads it", () => {
   assert.deepEqual(extensions(), { depth_prompt: { prompt: "Slow pace. {{char}} waits for {{obj}}.", depth: 4, role: "system" } });
   assert.deepEqual(exportBot(u, file, false).pronouns, [{ name: "Odile Marsh (bot)", macros: ["{{obj}}"] }]);
   assert.match(readFileSync(join(u.bots, file), "utf8"), /^character_note: /m);
+});
+
+test("the recommended persona goes at the end of the creator's notes, without its empty lines", () => {
+  const file = "odile-marsh.yaml", notes = () => JSON.parse(exportBot(u, file, false).json!).data.creator_notes;
+  assert.equal(notes(), "");
+  saveBot(u, file, bot(file).hash, { recommended_persona: PERSONA_OUTLINE });
+  assert.equal(notes(), "");
+  const persona = PERSONA_OUTLINE.replace("Name: ", "Name: Tess").replace("Background: ", "Background:\nA cartographer.");
+  saveBot(u, file, bot(file).hash, { recommended_persona: persona });
+  assert.equal(notes(), "## Recommended persona\n\nName: Tess\nBackground:\nA cartographer.");
+  saveBot(u, file, bot(file).hash, { creator_notes: "Best at night." });
+  assert.equal(notes(), "Best at night.\n\n## Recommended persona\n\nName: Tess\nBackground:\nA cartographer.");
+  assert.deepEqual([bot(file).fields.creator_notes, bot(file).fields.recommended_persona], ["Best at night.", persona]);
 });

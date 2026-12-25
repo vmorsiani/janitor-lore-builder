@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOT_FIELDS, GREETINGS, NOTE } from "./bot-fields.js";
+import { BOT_FIELDS, filledPersona, GREETINGS, NOTE, PERSONA } from "./bot-fields.js";
 import { imagePath, listBots } from "./bots.js";
 import { type Card, DEFAULTS, LoreError, type Meta, sameValue, tokens } from "./card.js";
 import { isOn, ordered, toJson } from "./export.js";
@@ -147,12 +147,14 @@ export function exportBot(universe: Universe, file: string, withLorebook: boolea
   const entries = lorebook && Object.values(JSON.parse(lorebook.json!).entries as Record<string, Meta>);
   // SillyTavern replaces the world of the same name: without a card, it must not take the place of the whole one.
   const world = universe.config().name, bookName = ownCard === undefined ? world : `${world} for ${bot.name}`;
+  const persona = filledPersona(text(PERSONA));
+  const notes = [text("creator_notes"), ...(persona ? [`## Recommended persona\n\n${persona}`] : [])].filter(Boolean).join("\n\n");
   const character = {
     ...main, // the first version of the format, read by other tools
     spec: "chara_card_v2", spec_version: "2.0",
     data: {
       ...main,
-      creator_notes: text("creator_notes"), system_prompt: text("system_prompt"), post_history_instructions: text("post_history_instructions"),
+      creator_notes: notes, system_prompt: text("system_prompt"), post_history_instructions: text("post_history_instructions"),
       alternate_greetings: bot.fields[GREETINGS] ?? [], tags: [], creator: "", character_version: "",
       // 4 messages before the end, as the system: the defaults of SillyTavern.
       extensions: text(NOTE).trim() ? { depth_prompt: { prompt: text(NOTE), depth: 4, role: "system" } } : {},

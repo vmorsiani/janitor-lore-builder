@@ -1,6 +1,6 @@
 import type { CardView, Home, Preview, State } from "../api.js";
 import type { Meta } from "../core/card.js";
-import { BOT_FIELDS, type BotField, GREETINGS } from "../core/bot-fields.js";
+import { BOT_FIELDS, type BotField, filledPersona, GREETINGS, PERSONA, PERSONA_OUTLINE } from "../core/bot-fields.js";
 import type { Bot } from "../core/bots.js";
 import type { Backup } from "../core/backup.js";
 import { diffWords, type Piece } from "../core/diff.js";
@@ -1070,14 +1070,23 @@ function botField(file: string, { key, label, hint, rows }: BotField): HTMLEleme
   const bot = botAt(file)!, id = `bot-${key}`;
   const text = h("textarea", { id, rows, value: botText(bot, key), oninput: () => changeBot(file, key, text.value) });
   const count = h("span", { className: "mark" });
+  const toCopy = () => (key === PERSONA ? filledPersona(text.value) : text.value);
   const copy = h("button", { type: "button", ariaLabel: `Copy ${label}`, onclick: () => void attempt(async () => {
-    if (await copyText(text.value, label)) toast(`${label} copied`);
+    if (await copyText(toCopy(), label)) toast(`${label} copied`);
   }) }, "Copy");
+  const outline = key === PERSONA && h("button", { type: "button", onclick: () => {
+    text.value = PERSONA_OUTLINE;
+    changeBot(file, key, text.value);
+    text.focus();
+    text.setSelectionRange(PERSONA_OUTLINE.indexOf("\n"), PERSONA_OUTLINE.indexOf("\n"));
+  } }, "Insert an outline");
   counters.push(() => {
-    count.textContent = text.value ? `~${tokensOf(text.value)} tokens` : "";
-    copy.disabled = !text.value;
+    const used = toCopy();
+    count.textContent = used ? `~${tokensOf(used)} tokens` : "";
+    copy.disabled = !used;
+    if (outline) outline.hidden = text.value.trim() !== "";
   });
-  return h("div", { className: "field" }, h("div", { className: "bot-label" }, h("label", { htmlFor: id }, label), count, copy),
+  return h("div", { className: "field" }, h("div", { className: "bot-label" }, h("label", { htmlFor: id }, label), count, outline, copy),
     text, h("p", { className: "hint" }, hint));
 }
 /** Update the token counts and copy buttons of the open form. */
