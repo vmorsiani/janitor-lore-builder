@@ -6,6 +6,7 @@ import { build } from "./core/export.js";
 import { idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
 import { lint, showProblem } from "./core/lint.js";
+import { buildSillyTavern } from "./core/sillytavern.js";
 import { simulate } from "./core/sim.js";
 import { Universe } from "./core/universe.js";
 import { upgrade } from "./core/upgrade.js";
@@ -16,9 +17,11 @@ const HELP = `lore - manage a JanitorAI lorebook as files
   lore start  [<world>] [--port 4545] [--no-open]   open the editor in the browser
   lore check  <world>                               consistency checks
   lore build  <world> [--accept-ids]                cards -> dist/lorebook.json
+  lore build  <world> --for sillytavern [--chain]   cards -> dist/sillytavern/<name>.json
   lore sim    <world> "a message" | -f txt          which entries trigger?
   lore import <world> export.json [--accept-ids] [--keep local|online] [--skip-trashed]
 
+--chain lets the text of a card trigger other cards in SillyTavern.
 <world> is the folder that contains world.yaml. The editor can create one.`;
 
 function open(dir: string | undefined): Universe {
@@ -42,6 +45,8 @@ function main(): number {
     allowPositionals: true,
     options: {
       "accept-ids": { type: "boolean", default: false },
+      for: { type: "string", default: "janitorai" },
+      chain: { type: "boolean", default: false },
       keep: { type: "string" },
       "skip-trashed": { type: "boolean", default: false },
       file: { type: "string", short: "f" },
@@ -75,7 +80,17 @@ function main(): number {
       return errors.length ? 1 : 0;
     }
     case "build": {
+      const target = values.for.toLowerCase();
+      if (target !== "janitorai" && target !== "sillytavern") throw new LoreError("--for must be janitorai or sillytavern");
+      if (values.chain && target !== "sillytavern") throw new LoreError("--chain only works with --for sillytavern");
       const universe = open(dir);
+      if (target === "sillytavern") {
+        const r = buildSillyTavern(universe, values.chain);
+        if (!r.json) { printErrors(r.errors.map(showProblem)); return 1; }
+        console.log(`${r.count} entries -> ${r.out} (~${r.tokens} tokens in total)`);
+        for (const n of r.notKept) console.log(`not kept: ${n.path}: ${n.message}`);
+        return 0;
+      }
       const r = build(universe, acceptIds);
       if (!r.json) {
         printErrors([...r.errors, ...r.idErrors].map(showProblem));

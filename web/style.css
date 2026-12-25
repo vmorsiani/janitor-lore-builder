@@ -39,11 +39,14 @@ h1 button { font-weight: 600; border-color: transparent; padding: 4px 8px; margi
 #version { flex: none; color: var(--muted); font-size: 12px; }
 body.no-world .needs-world { display: none; }
 
-#menu { inset: 52px auto auto 16px; margin: 0; padding: 6px; width: 290px; max-height: 80vh; overflow-y: auto; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
-#menu button { display: flex; width: 100%; gap: 8px; border: 0; background: none; text-align: left; padding: 8px 10px; }
-#menu button:hover { background: var(--soft); }
-#menu button span:first-child, .folder span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#menu h3 { font-size: 12px; color: var(--muted); padding: 8px 10px 2px; border-top: 1px solid var(--line); margin-top: 6px; }
+#menu { inset: 52px auto auto 16px; }
+#export-menu { inset: 52px 16px auto auto; }
+.menu { margin: 0; padding: 6px; width: 290px; max-height: 80vh; overflow-y: auto; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.menu button { display: flex; width: 100%; gap: 8px; border: 0; background: none; text-align: left; padding: 8px 10px; }
+.menu button:hover { background: var(--soft); }
+.menu button span:first-child, .folder span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.menu small { display: block; color: var(--muted); white-space: normal; }
+.menu h3 { font-size: 12px; color: var(--muted); padding: 8px 10px 2px; border-top: 1px solid var(--line); margin-top: 6px; }
 
 #home { max-width: 520px; width: 100%; margin: 8vh auto 0; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 #home h2 { font-size: 24px; margin: 0; }

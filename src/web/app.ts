@@ -4,6 +4,7 @@ import type { Backup } from "../core/backup.js";
 import { diffWords, type Piece } from "../core/diff.js";
 import type { InsideTo, Moved, NewCard, Placed } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
+import type { SillyTavernResult } from "../core/sillytavern.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import { folderName } from "../core/names.js";
 import { CHARACTERS, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag } from "../core/sections.js";
@@ -885,16 +886,45 @@ function problemList(onOpen = () => {}): HTMLElement[] {
 
 // --- Header ---
 
-async function copyJson(acceptIds = false): Promise<void> {
-  if (drafts.size) return toast(`Save or revert first: ${[...drafts.keys()].join(", ")}`);
+const EXPORTS = [
+  { label: "JanitorAI", note: "Copies the JSON, to paste there", action: () => exportToJanitor() },
+  { label: "SillyTavern", note: "Downloads a World Info file", action: () => exportToSillyTavern() },
+];
+
+const notExported = (errors: BuildResult["errors"]) =>
+  toast(`Not exported, ${countOf(errors.length, "error")} to fix: ${errors.map((e) => `${e.path}: ${e.message}`).join("; ")}`);
+const saveFirst = () => toast(`Save or revert first: ${[...drafts.keys()].join(", ")}`);
+
+async function exportToSillyTavern(): Promise<void> {
+  if (drafts.size) return saveFirst();
+  const chain = h("input", { type: "checkbox" });
+  if (!await ask("Export to SillyTavern", "Download",
+    h("p", {}, "In SillyTavern, open World Info (the book icon), click Import and choose the downloaded file. The world gets the name of the file."),
+    h("label", { className: "checkbox" }, chain, "The text of a card can trigger other cards"),
+    h("p", { className: "hint" }, "Off, only the chat triggers cards. On, a card also brings the ones its text names: a card with a list can bring everything in that list, which takes more tokens."))) return;
+  const result = await api<SillyTavernResult>("build/sillytavern", { chain: chain.checked });
+  if (!result.json) return notExported(result.errors);
+  const url = URL.createObjectURL(new Blob([result.json], { type: "application/json" }));
+  h("a", { href: url, download: result.fileName }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  toast(`${result.fileName}: ${result.count} entries${result.disabled ? `, ${result.disabled} of them disabled` : ""} (~${result.tokens} tokens).`);
+  if (result.notKept.length) {
+    await ask("Exported, except a few settings", "OK",
+      h("p", {}, "SillyTavern has no equivalent for these:"),
+      messageList(result.notKept.map((n) => `${n.path}: ${n.message}`)));
+  }
+}
+
+async function exportToJanitor(acceptIds = false): Promise<void> {
+  if (drafts.size) return saveFirst();
   const result = await api<BuildResult>("build", { acceptIds });
   if (result.errors.length) {
-    toast(`Not exported, ${result.errors.length} error(s) to fix: ${result.errors.map((e) => `${e.path}: ${e.message}`).join("; ")}`);
+    notExported(result.errors);
   } else if (result.idErrors.length) {
     const accepted = await ask("Some ids changed or are gone", "Accept and copy",
       h("p", {}, "JanitorAI recognizes entries by their id. Accept only if you meant to delete or replace these:"),
       messageList(result.idErrors.map((p) => (p.path ? `${p.path}: ${p.message}` : p.message))));
-    if (accepted) await copyJson(true);
+    if (accepted) await exportToJanitor(true);
   } else if (result.json) {
     try { await navigator.clipboard.writeText(result.json); }
     catch {
@@ -1200,7 +1230,7 @@ function renderMenu(recent: WorldInfo[]) {
     ...(!worldOpen() ? [] : [
       h("h3", {}, state.name),
       item("Check world", checkWorld, problemSummary()), item("World settings…", worldSettings), item("Back up world", backUpWorld), item("Restore backup…", restoreWorld),
-      item("Import JSON…", importWorld), item("Copy JSON", () => copyJson()),
+      item("Import JSON…", importWorld), ...EXPORTS.map((e) => item(`Export to ${e.label}`, e.action)),
     ]),
     ...(!others.length ? [] : [h("h3", {}, "Recent worlds"), ...others.map((w) => {
       const button = item(w.name, () => openInPage(w.root));
@@ -1235,7 +1265,9 @@ async function showHome() {
 
 // --- Start ---
 
-$("copy").onclick = () => void attempt(() => copyJson());
+$("export-menu").replaceChildren(...EXPORTS.map((e) => h("button", {
+  onclick: () => { $("export-menu").hidePopover(); void attempt(e.action); },
+}, h("span", {}, e.label, h("small", {}, e.note)))));
 $("filter").oninput = renderTree;
 $("trash").onclick = showTrash;
 $("sim-text").oninput = schedulePreview;

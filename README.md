@@ -6,6 +6,7 @@ Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown car
 
 - One readable file per entry, in a real tree: a faction can contain characters, a character items, a location other locations... JanitorAI only has a flat list
 - An editor with a card tree, live checks and a simulator that shows which entries a message triggers
+- Export to SillyTavern too, as a World Info file
 - Import and export of the JanitorAI JSON that keeps every setting of your entries: ids, activation scripts, and even the settings this tool does not know
 - No database and no account: it reads and writes your files, and only listens on your own machine
 
@@ -67,7 +68,10 @@ Files may change on disk while the editor is open: the page follows, and asks wh
 
 **Back up world**, in the menu, copies the whole world to `.backup/` in its folder, under the date and time. **Restore backup…** lists these copies by date and puts the world back as it was, after a copy of its current state, so that you can always come back. The export history and the trash can are restored too. Backups are never exported. They stay on the same disk: copy them elsewhere to be safe.
 
-**Copy JSON** builds the export and copies it, ready to paste in JanitorAI's `<>` view.
+**Export to** offers two targets:
+
+- **JanitorAI** copies the JSON, ready to paste in its `<>` view.
+- **SillyTavern** downloads a World Info file, to import from its World Info panel. Activation scripts and placement have no equivalent there, and the editor lists the cards concerned. An option lets the text of a card trigger other cards: a card with a list can then bring everything in it. This export is one-way: importing from SillyTavern is not supported.
 
 ## A world on disk
 
@@ -81,7 +85,8 @@ Files may change on disk while the editor is open: the page follows, and asks wh
         items/*.md, factions/*.md...        the other sections
         _inbox/*.md                         imported, to be sorted
         _drafts/*.md                        exported as disabled
-      dist/lorebook.json                    the generated export
+      dist/lorebook.json                    the generated export for JanitorAI
+      dist/sillytavern/<name>.json          the one for SillyTavern
       dist/ids.json                         the known ids
       dist/sync.json                        what was exchanged with JanitorAI, to merge online edits
       .backup/<date and time>/              the backups

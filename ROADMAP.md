@@ -9,8 +9,10 @@
 - A real tree: any card can contain cards of any type, at any depth.
 - Back up and restore a world from the menu.
 - Import merges edits made on JanitorAI with local ones, field by field, and asks when both changed.
+- Export to SillyTavern, as a World Info file.
 
 ## Next
+- Import from SillyTavern, if the export proves useful.
 - Choose the final name (ideas: `loretree`, `lorekeeper`, `lorebook-studio`).
 - Publish to npm, so that `npx` works without cloning.
 

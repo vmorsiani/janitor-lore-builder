@@ -11,6 +11,7 @@ import { addMissingLists, addSection, ConflictError, createCard, createMissingCa
 import { build } from "../core/export.js";
 import { importJson } from "../core/import.js";
 import { lint } from "../core/lint.js";
+import { buildSillyTavern } from "../core/sillytavern.js";
 import { closest } from "../core/similar.js";
 import { simulate } from "../core/sim.js";
 import { emptyTrash, listTrash, restoreCard } from "../core/trash.js";
@@ -875,4 +876,21 @@ test("a world with areas and places is converted, after a copy, without changing
   assert.equal(upgrade(u), undefined);
   imported("Zone", ["areas"]);
   assert.deepEqual([upgrade(u), cardNamed("Zone").rel, existsSync(join(other, ".backup"))], [undefined, "areas/zone.md", false]);
+});
+
+test("the SillyTavern export has the same entries, in its own format, and leaves the JanitorAI side alone", () => {
+  const janitor = exported(), before = readdirSync(join(dir, "dist")).map((f) => readFileSync(join(dir, "dist", f), "utf8"));
+  replace(ODILE, "---\n", "---\nenabled: false\nprobability: 40\nminMessages: 3\ninclusionGroupRaw: crew\nactivationMode: script\nlogic: not_any\nsecondary: [ship]\ninsertion_order: 9000\n");
+  const r = buildSillyTavern(u), { entries } = JSON.parse(r.json!) as { entries: Record<string, any> };
+  const all = Object.values(entries), odile = all.find((e) => e.comment === "Odile Marsh");
+  assert.deepEqual(Object.keys(entries), all.map((e) => String(e.uid)));
+  assert.deepEqual(all.map((e) => [e.comment, e.key]), janitor.map((e) => [e.name, e.key]));
+  assert.deepEqual([odile.disable, odile.probability, odile.delay, odile.group, odile.selectiveLogic, odile.keysecondary, odile.order],
+    [true, 40, 3, "crew", 2, ["ship"], all.length]);
+  assert.ok(all.every((e) => e.preventRecursion === true && !e.content.includes("{{children")));
+  assert.deepEqual(r.notKept.map((n) => n.path), [ODILE]);
+  assert.equal(readFileSync(r.out, "utf8"), r.json);
+  assert.deepEqual(readdirSync(join(dir, "dist")).filter((f) => f.endsWith(".json")).map((f) => readFileSync(join(dir, "dist", f), "utf8")), before);
+  const chained = Object.values(JSON.parse(buildSillyTavern(u, true).json!).entries as Record<string, any>);
+  assert.ok(chained.every((e) => e.preventRecursion === false));
 });

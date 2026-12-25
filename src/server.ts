@@ -8,6 +8,7 @@ import { backUp, listBackups, restoreBackup } from "./core/backup.js";
 import { type Card, LoreError, parseCard, tokens } from "./core/card.js";
 import { addMissingLists, addSection, applyEdit, ConflictError, createCard, createMissingCard, createWorldCard, moveCard, removeCard, removeSection, saveCard, sections } from "./core/edit.js";
 import { build, ordered, render } from "./core/export.js";
+import { buildSillyTavern } from "./core/sillytavern.js";
 import { idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
 import { lint } from "./core/lint.js";
@@ -140,6 +141,7 @@ export function createLoreServer(recent = new RecentWorlds()) {
     "/api/create/world": (u, b) => ({ path: createWorldCard(u, b.name) }),
     "/api/create/missing": (u, b) => ({ path: createMissingCard(u, b.path) }),
     "/api/build": (u, b) => build(u, b.acceptIds === true),
+    "/api/build/sillytavern": (u, b) => buildSillyTavern(u, b.chain === true),
     "/api/import": (u, b) => importJson(u, b.data, { acceptIds: b.acceptIds === true, keep: b.keep, skipTrashed: b.skipTrashed === true }),
     "/api/backup": (u) => ({ folder: backUp(u) }),
     "/api/backups": (u) => listBackups(u),

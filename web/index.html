@@ -14,9 +14,10 @@
     <span id="connection" role="status"></span>
     <span id="version" title="Version of Lore Builder">v{{version}}</span>
     <button id="import" class="needs-world">Import JSON…</button>
-    <button id="copy" class="primary needs-world">Copy JSON</button>
+    <button id="export" class="primary needs-world" popovertarget="export-menu">Export to ▾</button>
   </header>
-  <div id="menu" popover></div>
+  <div id="menu" class="menu" popover></div>
+  <div id="export-menu" class="menu" popover></div>
   <section id="home" aria-label="Start" hidden></section>
   <main hidden>
     <nav aria-label="Cards">
