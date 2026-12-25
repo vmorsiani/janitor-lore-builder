@@ -17,6 +17,13 @@ export interface WorldInfo {
   lastEdited: number;
 }
 
+export interface DeletedWorld {
+  /** Where its files are now. */
+  folder: string;
+  /** Its folder before. */
+  from: string;
+}
+
 export interface Settings { name: string; maxTokens: number; genericKeys: string[] }
 
 const worldFile = (name: string) => `${stringify({ name }).trimEnd()}
@@ -136,25 +143,42 @@ export function listFolder(path?: string): FolderList {
 
 const MAX_RECENT = 10;
 
-/** The worlds opened lately, kept in a small file in the user's home folder. */
+/** The worlds opened lately and the deleted ones, kept in a small file in the user's home folder. */
 export class RecentWorlds {
   constructor(private readonly file = join(homedir(), ".lore-builder.json")) {}
 
-  private paths(): string[] {
-    try {
-      const { recent } = JSON.parse(readFileSync(this.file, "utf8"));
-      return Array.isArray(recent) ? recent.filter((p) => typeof p === "string") : [];
-    } catch { return []; } // missing or damaged: start again
+  private read(): { recent: string[]; deleted: DeletedWorld[] } {
+    let data: any;
+    try { data = JSON.parse(readFileSync(this.file, "utf8")); }
+    catch { /* missing or damaged: start again */ }
+    const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+    return {
+      recent: list(data?.recent).filter((p) => typeof p === "string"),
+      deleted: list(data?.deleted).filter((d) => typeof d?.folder === "string" && typeof d.from === "string"),
+    };
+  }
+
+  private write(data: { recent: string[]; deleted: DeletedWorld[] }) {
+    writeAtomic(this.file, JSON.stringify(data, null, 2) + "\n");
+  }
+
+  addDeleted(world: DeletedWorld) {
+    this.write({ recent: this.read().recent, deleted: [world, ...this.deleted()] });
+  }
+
+  /** Latest first. Those that were restored or erased are left out. */
+  deleted(): DeletedWorld[] {
+    return this.read().deleted.filter((d) => new Universe(d.folder).exists());
   }
 
   add(root: string) {
-    const recent = [root, ...this.paths().filter((p) => p !== root)].slice(0, MAX_RECENT);
-    writeAtomic(this.file, JSON.stringify({ recent }, null, 2) + "\n");
+    const { recent, deleted } = this.read();
+    this.write({ recent: [root, ...recent.filter((p) => p !== root)].slice(0, MAX_RECENT), deleted });
   }
 
   /** Latest first. Worlds that were moved or deleted are left out. */
   list(): WorldInfo[] {
-    return this.paths().flatMap((p) => {
+    return this.read().recent.flatMap((p) => {
       try { return new Universe(p).exists() ? [worldInfo(p)] : []; }
       catch { return []; }
     });

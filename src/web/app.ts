@@ -1422,9 +1422,9 @@ const openInPage = (root: string) => location.assign(`/?world=${encodeURICompone
 const editedOn = (w: WorldInfo) => `edited ${new Date(w.lastEdited).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`;
 
 /** A dialog that stays open, with its error, until the action works or the user cancels. */
-async function askUntilDone(title: string, confirm: string, content: Child[], action: () => Promise<void>) {
+async function askUntilDone(title: string, confirm: string, content: Child[], action: () => Promise<void>, className?: string) {
   const error = h("p", { className: "form-error", role: "alert" });
-  while (await ask(title, confirm, ...content, error)) {
+  while (await choose(title, [{ label: confirm, value: true, ...(className && { className }) }], ...content, error)) {
     try { return await action(); }
     catch (e) { error.textContent = e instanceof TypeError ? "Lore Builder does not answer. Is it still running?" : (e as Error).message; }
   }
@@ -1578,6 +1578,40 @@ async function restoreWorld() {
     backup !== undefined && h("p", {}, "This backup came from an earlier version of Lore Builder, so its cards were converted. The backup itself did not change."));
 }
 
+/** Stops following the changes made on disk. */
+let stopWatching = () => {};
+
+async function deleteWorld() {
+  const name = h("input", { required: true, autocomplete: "off", autofocus: true }), unsaved = drafts.size + botDrafts.size;
+  await askUntilDone(`Delete ${state.name}?`, "Delete", [
+    h("p", {}, `This removes the world from Lore Builder, with its ${countOf(state.cards.length, "card")}, its bots, its trash can and its backups. JanitorAI and SillyTavern do not change.`),
+    h("p", {}, "Its files are not erased: they go to a “Deleted worlds” folder next to it, and Deleted worlds…, in the menu, brings the world back."),
+    unsaved > 0 && h("p", {}, "The changes you have not saved are lost."),
+    field(`To confirm, type its name: ${state.name}`, name),
+  ], async () => {
+    const { folder, leftovers } = await api<{ folder: string; leftovers: boolean }>("world/delete", { name: name.value });
+    stopWatching();
+    drafts.clear();
+    botDrafts.clear();
+    await ask("World deleted", "OK",
+      h("p", {}, "Its files are now in this folder. To erase them for good and free the space, delete it yourself:"), h("div", { className: "path" }, folder),
+      leftovers && h("p", {}, "The former folder had other files, which were not touched:"), leftovers && h("div", { className: "path" }, state.root));
+    location.assign("/");
+  }, "remove");
+}
+
+async function deletedWorlds() {
+  const { deleted } = await api<Home>("home");
+  let chosen: Home["deleted"][number] | undefined;
+  await ask("Deleted worlds", "Close",
+    h("p", {}, deleted.length ? "Choose the one to bring back:" : "There is none."),
+    h("div", { className: "report" }, ...deleted.map((d) => h("button", { type: "button", className: "recent", onclick: () => { chosen = d; dismiss(); } },
+      d.name, h("small", {}, d.folder)))));
+  if (!chosen) return;
+  const { root } = await api<{ root: string }>("world/restore", { folder: chosen.folder });
+  openInPage(root);
+}
+
 const countOf = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function problemSummary(): string {
@@ -1591,7 +1625,7 @@ async function checkWorld() {
     h("div", { className: "report" }, ...problemList(() => dismiss())));
 }
 
-function renderMenu(recent: WorldInfo[]) {
+function renderMenu({ recent, deleted }: Pick<Home, "recent" | "deleted">) {
   const item = (label: string, action: () => unknown, note = "") => h("button", {
     onclick: () => { $("menu").hidePopover(); void attempt(async () => { await action(); }); },
   }, h("span", {}, label), note && h("span", { className: "mark" }, note));
@@ -1601,18 +1635,20 @@ function renderMenu(recent: WorldInfo[]) {
     ...(!worldOpen() ? [] : [
       h("h3", {}, state.name),
       item("Check world", checkWorld, problemSummary()), item("World settings…", worldSettings), item("Back up world", backUpWorld), item("Restore backup…", restoreWorld),
+      item("Delete world…", deleteWorld),
       item("Import JSON…", importWorld), ...EXPORTS.map((e) => item(`Export to ${e.label}`, e.action)),
     ]),
     ...(!others.length ? [] : [h("h3", {}, "Recent worlds"), ...others.map((w) => {
       const button = item(w.name, () => openInPage(w.root));
       button.title = w.root;
       return button;
-    })]));
+    })]),
+    ...(!deleted.length ? [] : [h("h3", {}, "Deleted"), item("Deleted worlds…", deletedWorlds, String(deleted.length))]));
 }
 $("menu").addEventListener("beforetoggle", (e) => {
   if ((e as ToggleEvent).newState !== "open") return;
-  renderMenu([]);
-  void attempt(async () => renderMenu((await api<Home>("home")).recent));
+  renderMenu({ recent: [], deleted: [] });
+  void attempt(async () => renderMenu(await api<Home>("home")));
 });
 
 const worldOpen = () => state.root !== "";
@@ -1620,7 +1656,7 @@ const worldOpen = () => state.root !== "";
 async function showHome() {
   document.body.classList.add("no-world");
   document.title = "Lore Builder";
-  const { recent } = await api<Home>("home");
+  const { recent, deleted } = await api<Home>("home");
   $("home").replaceChildren(
     h("h2", {}, "Lore Builder"),
     h("p", {}, "Write your JanitorAI lorebook card by card. Everything stays in a folder on your computer."),
@@ -1630,7 +1666,8 @@ async function showHome() {
       h("small", {}, "A small finished world. You get your own copy, so try anything.")),
     ...(recent.length ? [h("h3", {}, "Recent worlds")] : []),
     ...recent.map((w) => h("button", { className: "recent", onclick: () => openInPage(w.root) }, w.name,
-      h("small", {}, `${editedOn(w)} · ${w.root}`))));
+      h("small", {}, `${editedOn(w)} · ${w.root}`))),
+    ...(deleted.length ? [h("button", { onclick: () => void attempt(deletedWorlds) }, `Deleted worlds (${deleted.length})…`)] : []));
   $("home").hidden = false;
 }
 
@@ -1674,6 +1711,7 @@ async function openPage() {
   await refresh();
   const events = new EventSource(`/api/events?world=${encodeURIComponent(worldRoot)}`);
   events.onmessage = () => { $("connection").textContent = ""; void attempt(() => refresh()); };
+  stopWatching = () => events.close();
   events.onerror = () => { $("connection").textContent = "Lore Builder is not running anymore. Start it again to continue."; };
   if (backup) await ask("Your world was updated", "OK",
     h("p", {}, "Its cards are now stored the way this version expects: any card can contain others, and automatic lists are written {{children}}, or {{children:location}} for a single type. The ids did not change."),

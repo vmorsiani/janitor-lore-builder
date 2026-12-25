@@ -9,6 +9,7 @@ import { type CardView, type Home, type Preview, type PreviewRequest, type State
 import { backUp, listBackups, restoreBackup } from "./core/backup.js";
 import { botFiles, createBot, imagePath, listBots, removeBot, restoreBot, saveBot, setBotImage } from "./core/bots.js";
 import { type Card, LoreError, parseCard, tokens } from "./core/card.js";
+import { deleteWorld, restoreWorld } from "./core/deleted.js";
 import { addMissingLists, addSection, applyEdit, ConflictError, createCard, createMissingCard, createWorldCard, moveCard, removeCard, removeSection, saveCard, sections } from "./core/edit.js";
 import { type Config, DEFAULTS, deviceFilter } from "./core/config.js";
 import { build, ordered, render } from "./core/export.js";
@@ -134,7 +135,7 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
     }
   }, POLL_MS);
 
-  const home = (): Home => ({ app: "lore-builder", version, recent: recent.list(), defaultFolder: defaultFolder(), separator: sep });
+  const home = (): Home => ({ app: "lore-builder", version, recent: recent.list(), deleted: recent.deleted().map((d) => ({ ...d, name: new Universe(d.folder).name })), defaultFolder: defaultFolder(), separator: sep });
 
   /** Actions that need no open world. */
   const actions: Record<string, (b: any) => unknown> = {
@@ -142,6 +143,7 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
     "/api/world/create": (b) => ({ root: createWorld(b.name, b.folder).root }),
     "/api/world/demo": () => ({ root: openDemo() }),
     "/api/world/open": (b) => openWorld(b.path, b.newName),
+    "/api/world/restore": (b) => ({ root: restoreWorld(b.folder, recent) }),
   };
   const worldActions: Record<string, (universe: Universe, b: any) => unknown> = {
     "/api/preview": preview,
@@ -167,6 +169,7 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
     "/api/backup": (u) => ({ folder: backUp(u) }),
     "/api/backups": (u) => listBackups(u),
     "/api/backup/restore": (u, b) => ({ folder: restoreBackup(u, b.name) }),
+    "/api/world/delete": (u, b) => deleteWorld(u, b.name, recent),
     "/api/settings": (u, b) => { saveSettings(u, b); return {}; },
   };
 

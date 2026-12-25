@@ -5,7 +5,7 @@ import type { Edit } from "./core/edit.js";
 import type { Problem } from "./core/lint.js";
 import type { SimHit } from "./core/sim.js";
 import type { Trashed } from "./core/trash.js";
-import type { WorldInfo } from "./core/worlds.js";
+import type { DeletedWorld, WorldInfo } from "./core/worlds.js";
 
 /** Header, or query parameter, naming the folder of the world a request is about (URI-encoded). */
 export const WORLD_HEADER = "x-world";
@@ -15,6 +15,8 @@ export interface Home {
   app: "lore-builder";
   version: string;
   recent: WorldInfo[];
+  /** The worlds that can be restored, latest first. */
+  deleted: (DeletedWorld & { name: string })[];
   /** Where the folders of new worlds go unless the user chooses another folder. */
   defaultFolder: string;
   separator: string;

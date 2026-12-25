@@ -69,6 +69,8 @@ Files may change on disk while the editor is open: the page follows, and asks wh
 
 **Back up world**, in the menu, copies the whole world to `.backup/` in its folder, under the date and time. **Restore backup…** lists these copies by date and puts the world back as it was, after a copy of its current state, so that you can always come back. The export history and the trash can are restored too. Backups are never exported. They stay on the same disk: copy them elsewhere to be safe.
 
+**Delete world…**, in the menu, asks for the name of the world first. Its files are moved to a `Deleted worlds` folder next to it, with its backups, and nothing is erased: **Deleted worlds…**, in the menu and on the start screen, brings a world back. Only what this tool made is moved, so any other file in the world's folder stays where it is. To free the space, delete the folder in `Deleted worlds` yourself.
+
 **Export to** offers two targets, each with **Copy to clipboard** and **Download**:
 
 - **JanitorAI**: the JSON to paste in its `<>` view.

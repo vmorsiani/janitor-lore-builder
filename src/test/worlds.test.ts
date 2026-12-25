@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { backUp } from "../core/backup.js";
 import { build } from "../core/export.js";
+import { deleteWorld, restoreWorld } from "../core/deleted.js";
 import { importJson } from "../core/import.js";
 import { lint } from "../core/lint.js";
 import { Universe } from "../core/universe.js";
@@ -116,4 +118,56 @@ test("recent worlds: latest first, without the ones that are gone", () => {
   assert.deepEqual(recent.list().map((w) => w.name), ["B"]);
   writeFileSync(join(dir, "recent.json"), "damaged");
   assert.deepEqual(recent.list(), []);
+});
+
+const allFiles = (root: string) => readdirSync(root, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name).slice(root.length + 1)).sort();
+
+test("a deleted world is moved whole, other files stay, and it can be restored", () => {
+  const recent = new RecentWorlds(join(dir, "recent.json")), root = join(dir, "worlds", "Isle"), u = createWorld("Isle", root);
+  build(u);
+  backUp(u);
+  recent.add(root);
+  const before = allFiles(root), text = readFileSync(u.settings, "utf8");
+  assert.throws(() => deleteWorld(u, "isle", recent), /Type the name/);
+  assert.throws(() => deleteWorld(u, undefined, recent), /Type the name/);
+  assert.deepEqual(allFiles(root), before);
+
+  const { folder, leftovers } = deleteWorld(u, " Isle ", recent);
+  assert.deepEqual([leftovers, existsSync(root), recent.list().length], [false, false, 0]);
+  assert.deepEqual(allFiles(folder), before);
+  assert.deepEqual(recent.deleted(), [{ folder, from: root }]);
+  assert.throws(() => restoreWorld(root, recent), /no longer there/);
+
+  createWorld("Isle", root); // the name is free again
+  const restored = restoreWorld(folder, recent);
+  assert.equal(restored, `${root} 2`);
+  assert.deepEqual(allFiles(restored), before);
+  assert.equal(readFileSync(join(restored, "world.yaml"), "utf8"), text);
+  assert.deepEqual([recent.deleted(), readdirSync(join(dir, "worlds")).sort()], [[], ["Isle", "Isle 2"]]);
+});
+
+test("deleting a world never touches the other files of its folder", () => {
+  const recent = new RecentWorlds(join(dir, "recent.json")), root = join(dir, "mixed"), u = createWorld("Mixed", root);
+  build(u);
+  const mine = ["dist/my-app.js", "images/isle.png", "notes.txt"];
+  for (const f of mine) { mkdirSync(join(root, f, ".."), { recursive: true }); writeFileSync(join(root, f), "mine"); }
+  const { folder, leftovers } = deleteWorld(u, "Mixed", recent);
+  assert.equal(leftovers, true);
+  assert.deepEqual(allFiles(root), mine);
+  assert.ok(!allFiles(folder).some((f) => mine.includes(f)));
+  assert.equal(restoreWorld(folder, recent), root); // no other world there
+  assert.ok(new Universe(root).exists());
+  assert.ok(existsSync(join(root, "notes.txt")));
+});
+
+test("a world that cannot be moved whole is not changed", (t) => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return t.skip("needs folder permissions");
+  const recent = new RecentWorlds(join(dir, "recent.json")), u = createWorld("Stuck", join(dir, "stuck"));
+  build(u);
+  const before = allFiles(u.root);
+  chmodSync(join(u.root, "dist"), 0o500); // world/ can be moved, what is in dist/ cannot
+  try { assert.throws(() => deleteWorld(u, "Stuck", recent), /Nothing was changed/); }
+  finally { chmodSync(join(u.root, "dist"), 0o700); }
+  assert.deepEqual(allFiles(u.root), before);
+  assert.deepEqual([recent.deleted(), existsSync(join(dir, "Deleted worlds"))], [[], false]);
 });

@@ -9,7 +9,7 @@ const folderOf = (universe: Universe) => join(universe.root, ".backup");
 const partsOf = (universe: Universe) => [universe.settings, universe.world, universe.bots, dirname(universe.out), universe.trash];
 
 /** The local date and time, as a folder name that sorts well: 2026-01-31_18-05-09. */
-function stamp(now = new Date()): string {
+export function stamp(now = new Date()): string {
   const two = (n: number) => String(n).padStart(2, "0");
   return `${[now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join("-")}_${[now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join("-")}`;
 }
