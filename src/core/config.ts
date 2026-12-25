@@ -1,0 +1,100 @@
+/** The settings of the tool on this computer: config.yaml, next to the start script. They are not part of a world. */
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { BlockList, isIP } from "node:net";
+import { parse } from "yaml";
+import { LoreError } from "./card.js";
+
+export interface Config {
+  listen: boolean;
+  address: string;
+  port: number;
+  /** IP addresses and ranges. */
+  whitelist: string[];
+  /** Other names the editor can be opened under, in lower case. */
+  hosts: string[];
+}
+
+export const DEFAULTS: Config = { listen: false, address: "0.0.0.0", port: 4545, whitelist: [], hosts: [] };
+
+const TEMPLATE = `# The settings of Lore Builder. Start it again after a change.
+
+# false: only this computer can open the editor.
+# true: the devices of the whitelist can open it too.
+listen: ${DEFAULTS.listen}
+
+# Where to listen when listen is true. 0.0.0.0 means every network this computer is on.
+address: ${DEFAULTS.address}
+
+port: ${DEFAULTS.port}
+
+# The devices that can open the editor, one per line, without the # in front.
+# A device that is refused sees its own address on its screen.
+# Each of them can change and delete your worlds: only add devices you trust.
+whitelist:
+#  - 192.168.1.20
+#  - 192.168.1.0/24    # all those from 192.168.1.0 to 192.168.1.255
+
+# Only for a tunnel or a proxy: the names it gives to the editor.
+# Through a tunnel, every visitor looks like this computer, so the whitelist stops nobody:
+# the tunnel must ask for a login, or anyone on the internet can change and delete your worlds.
+hosts:
+#  - lore.example.com
+`;
+
+const plain = (ip: string) => ip.replace(/^::ffff:(?=\d+\.)/i, "");
+const family = (ip: string) => isIP(ip) === 6 ? "ipv6" : "ipv4";
+
+function addTo(list: BlockList, item: string) {
+  const [ip = "", bits, ...more] = item.split("/"), kind = isIP(ip);
+  if (!kind || more.length || (bits !== undefined && !(/^\d+$/.test(bits) && Number(bits) <= (kind === 6 ? 128 : 32)))) {
+    throw new LoreError(`whitelist: "${item}" is not an address like 192.168.1.20 or a range like 192.168.1.0/24`);
+  }
+  if (bits === undefined) list.addAddress(ip, family(ip));
+  else list.addSubnet(ip, Number(bits), family(ip));
+}
+
+/** Tells whether a device can open the editor. This computer always can. */
+export function deviceFilter(config: Config): (remote: string | undefined, local: string | undefined) => boolean {
+  const allowed = new BlockList();
+  addTo(allowed, "127.0.0.0/8");
+  addTo(allowed, "::1");
+  if (config.listen) for (const item of config.whitelist) addTo(allowed, item);
+  return (remote, local) => {
+    if (!remote) return false;
+    const ip = plain(remote);
+    return remote === local || (isIP(ip) !== 0 && allowed.check(ip, family(ip)));
+  };
+}
+
+/** Reads the settings. An unknown one is reported in `warnings`. */
+export function parseConfig(text: string): { config: Config; warnings: string[] } {
+  let data: unknown;
+  try { data = parse(text.replace(/^﻿/, "")) ?? {}; }
+  catch (e) { throw new LoreError((e as Error).message); }
+  if (typeof data !== "object" || Array.isArray(data)) throw new LoreError("it has no settings");
+  // A setting left empty has its default value.
+  const given = Object.fromEntries(Object.entries(data as object).filter(([, v]) => v !== null));
+  const config = { ...DEFAULTS, ...given } as Config;
+  if (typeof config.listen !== "boolean") throw new LoreError("listen must be true or false");
+  if (typeof config.address !== "string" || !isIP(config.address)) throw new LoreError("address must be an IP address of this computer, or 0.0.0.0");
+  if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) throw new LoreError("port must be a number from 1 to 65535");
+  for (const key of ["whitelist", "hosts"] as const) {
+    if (!Array.isArray(config[key]) || !config[key].every((v) => typeof v === "string")) throw new LoreError(`${key} must be a list, with one "- " line for each`);
+  }
+  config.hosts = config.hosts.map((h) => h.toLowerCase());
+  const wrong = config.hosts.find((h) => !/^[a-z0-9._-]+$/.test(h));
+  if (wrong !== undefined) throw new LoreError(`hosts: "${wrong}" must be a name only, like lore.example.com`);
+  deviceFilter({ ...config, listen: true }); // refuses a wrong whitelist
+  return { config, warnings: Object.keys(given).filter((k) => !Object.hasOwn(DEFAULTS, k)).map((k) => `unknown setting "${k}"`) };
+}
+
+/** Reads the settings from a file, which is created with the default ones if it is missing. */
+export function loadConfig(path: string): { config: Config; warnings: string[] } {
+  if (!existsSync(path)) {
+    try { writeFileSync(path, TEMPLATE, { flag: "wx" }); }
+    catch { /* a folder one cannot write to: the default settings are enough */ }
+    return { config: { ...DEFAULTS }, warnings: [] };
+  }
+  try { return parseConfig(readFileSync(path, "utf8")); }
+  catch (e) { throw e instanceof LoreError ? new LoreError(`${path}: ${e.message}`) : e; }
+}

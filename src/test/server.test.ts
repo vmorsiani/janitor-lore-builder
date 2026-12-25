@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import type { Home, Preview, State } from "../api.js";
 import { Universe } from "../core/universe.js";
 import { RecentWorlds } from "../core/worlds.js";
+import { DEFAULTS } from "../core/config.js";
 import { createLoreServer } from "../server.js";
 
 const dir = mkdtempSync(join(tmpdir(), "lore-server-"));
@@ -74,4 +75,18 @@ test("a change made on disk is announced", async () => {
   writeFileSync(join(dir, "world", "characters", "new.md"), "---\nname: New\n---\n");
   assert.match(await next(), /change/);
   await reader.cancel();
+});
+
+test("a listed name works through an https tunnel, and only that one", async () => {
+  const tunnel = createLoreServer(new RecentWorlds(join(dir, "recent.json")), { ...DEFAULTS, hosts: ["lore.example.com"] });
+  await new Promise<void>((done) => tunnel.listen(0, "127.0.0.1", done));
+  const { port } = tunnel.address() as { port: number };
+  const status = (host: string, origin: string) => new Promise((done) => request({ port, host: "127.0.0.1", method: "POST", path: "/api/preview",
+    headers: { Host: host, Origin: origin, "Content-Type": "application/json", ...world } }, (r) => { r.resume(); done(r.statusCode); }).end('{"text":""}'));
+  assert.equal(await status("lore.example.com", "https://lore.example.com"), 200);
+  assert.equal(await status("lore.example.com", "https://evil.example"), 403);
+  assert.equal(await status("evil.example", "https://evil.example"), 403);
+  assert.equal(await status("192.168.1.10:4545", "http://192.168.1.10:4545"), 200);
+  tunnel.close();
+  tunnel.closeAllConnections();
 });

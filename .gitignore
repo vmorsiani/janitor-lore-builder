@@ -6,6 +6,7 @@ __pycache__/
 .trash/
 .backup/
 demo/dist/
+/config.yaml
 
 # A private universe kept next to the tool, and personal notes
 /world/

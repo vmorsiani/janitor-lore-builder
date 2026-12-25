@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { LoreError } from "./core/card.js";
+import { loadConfig } from "./core/config.js";
 import { build } from "./core/export.js";
 import { idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
@@ -15,6 +17,7 @@ import { start } from "./server.js";
 const HELP = `lore - manage a JanitorAI lorebook as files
 
   lore start  [<world>] [--port 4545] [--no-open]   open the editor in the browser
+              [--config config.yaml]              its settings, such as the devices that can open it
   lore check  <world>                               consistency checks
   lore build  <world> [--accept-ids]                cards -> dist/lorebook.json
   lore build  <world> --for sillytavern [--chain]   cards -> dist/sillytavern/
@@ -50,7 +53,9 @@ function main(): number {
       keep: { type: "string" },
       "skip-trashed": { type: "boolean", default: false },
       file: { type: "string", short: "f" },
-      port: { type: "string", default: "4545" },
+      port: { type: "string" },
+      // The start scripts give the one next to them.
+      config: { type: "string", default: fileURLToPath(new URL("../config.yaml", import.meta.url)) },
       "no-open": { type: "boolean", default: false },
       help: { type: "boolean", short: "h" },
     },
@@ -61,9 +66,11 @@ function main(): number {
 
   switch (command) {
     case "start": {
-      const port = Number(values.port);
+      const { config, warnings } = loadConfig(values.config);
+      for (const w of warnings) console.log(`warning ${values.config}: ${w}`);
+      const port = values.port === undefined ? config.port : Number(values.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new LoreError(`Invalid port: ${values.port}`);
-      start(dir === undefined ? undefined : open(dir), port, !values["no-open"]);
+      start(dir === undefined ? undefined : open(dir), config, port, !values["no-open"]);
       return 0;
     }
     case "check": {

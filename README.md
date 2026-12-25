@@ -85,6 +85,26 @@ The **Bots** tab, above the filter, holds the characters you chat with. A bot is
 
 Bots are included in the backups, and a removed one goes to the trash can.
 
+## From another device
+
+By default, only your computer can open the editor. To open it from a phone or another computer of your network, edit `config.yaml`. It is created at the first start, next to the start script, or at the root of the repository with `npx lore start`.
+
+1. Set `listen: true` and start Lore Builder again. Its window shows the address to open on the other device.
+2. Open that address there. The device is refused, and shows its own address.
+3. Add that address under `whitelist`, or a range such as `192.168.1.0/24`, and start again:
+
+       listen: true
+       whitelist:
+         - 192.168.1.20
+
+If the page does not open at all, the firewall of your computer may be blocking the port, 4545 by default. `address` and `port` are in the same file.
+
+An allowed device can do everything you can: change and delete your worlds, and see the names of the folders of your computer. Only add devices you trust, on a network you trust: the connection is not encrypted.
+
+**Never open the port to the internet.** From outside, use a VPN, or a tunnel **that asks for a login**. Through a tunnel such as Cloudflare Tunnel, every visitor looks like the computer that runs the tunnel, so the whitelist stops nobody. Without a login, for example with Cloudflare Access, anyone could change or delete your worlds. Set up the login first, then add the name of the tunnel under `hosts`: other names are refused. If the tunnel runs on the same computer, `listen` can stay `false`.
+
+When you update Lore Builder, copy `config.yaml` from the old folder to the new one.
+
 ## A world on disk
 
     my-world/

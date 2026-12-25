@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { isIP } from "node:net";
+import { networkInterfaces } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CardView, type Home, type Preview, type PreviewRequest, type State, WORLD_HEADER } from "./api.js";
@@ -8,6 +10,7 @@ import { backUp, listBackups, restoreBackup } from "./core/backup.js";
 import { botFiles, createBot, imagePath, listBots, removeBot, restoreBot, saveBot, setBotImage } from "./core/bots.js";
 import { type Card, LoreError, parseCard, tokens } from "./core/card.js";
 import { addMissingLists, addSection, applyEdit, ConflictError, createCard, createMissingCard, createWorldCard, moveCard, removeCard, removeSection, saveCard, sections } from "./core/edit.js";
+import { type Config, DEFAULTS, deviceFilter } from "./core/config.js";
 import { build, ordered, render } from "./core/export.js";
 import { buildSillyTavern, exportBot } from "./core/sillytavern.js";
 import { idProblems } from "./core/ids.js";
@@ -111,7 +114,15 @@ function worldOf(encoded: unknown): Universe {
   return universe;
 }
 
-export function createLoreServer(recent = new RecentWorlds()) {
+/** Refuses a request, with a message a person can read in the browser. */
+function refuse(req: IncomingMessage, res: ServerResponse, message: string) {
+  if (req.url?.startsWith("/api/")) return send(res, 403, { error: message });
+  res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+  res.end(`Lore Builder\n\n${message}\n`);
+}
+
+export function createLoreServer(recent = new RecentWorlds(), config: Config = DEFAULTS) {
+  const isAllowed = deviceFilter(config), refused = new Set<string>();
   const listeners = new Map<ServerResponse, { universe: Universe; last: string }>();
   const timer = setInterval(() => {
     for (const [res, watched] of listeners) {
@@ -160,12 +171,24 @@ export function createLoreServer(recent = new RecentWorlds()) {
   };
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
-    // Other websites open in the same browser must not reach the cards (DNS rebinding, cross-site requests).
-    const host = req.headers.host ?? "";
-    const { origin } = req.headers;
-    if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) || (origin && origin !== `http://${host}`)) {
-      return send(res, 403, { error: "forbidden" });
+    const { remoteAddress, localAddress } = req.socket;
+    if (!isAllowed(remoteAddress, localAddress)) {
+      const ip = (remoteAddress ?? "").replace(/^::ffff:/, "");
+      if (!refused.has(ip) && refused.size < 100) {
+        refused.add(ip);
+        console.log(`Refused a device: ${ip} (to allow it, add it to the whitelist in config.yaml and start again)`);
+      }
+      return refuse(req, res, `This device is not allowed. Its address is ${ip}\nTo allow it, add this address to the whitelist in config.yaml, on the computer that runs Lore Builder, and start it again.`);
     }
+    // Other websites open in the same browser must not reach the cards (DNS rebinding, cross-site requests).
+    // Rebinding needs a name, so an IP address is safe.
+    const host = (req.headers.host ?? "").toLowerCase(), name = host.replace(/:\d+$/, "");
+    if (name !== "localhost" && !isIP(name.replace(/^\[(.*)\]$/, "$1")) && !config.hosts.includes(name)) {
+      return refuse(req, res, "This name is not allowed. To open Lore Builder under it, add it to hosts in config.yaml and start it again.");
+    }
+    const { origin } = req.headers;
+    // A tunnel answers in https and passes the request on in http.
+    if (origin && origin !== `http://${host}` && !(config.hosts.includes(name) && origin === `https://${host}`)) return refuse(req, res, "forbidden");
     const { pathname: path, searchParams } = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "POST" && (Object.hasOwn(actions, path) || Object.hasOwn(worldActions, path))) {
       if (!req.headers["content-type"]?.startsWith("application/json")) return send(res, 415, { error: "JSON expected" });
@@ -230,9 +253,9 @@ function openInBrowser(url: string) {
 }
 
 /** Whether this same version already runs on the port: any world can then be opened there. */
-async function alreadyRunning(port: number): Promise<boolean> {
+async function alreadyRunning(address: string, port: number): Promise<boolean> {
   try {
-    const res = await fetch(`http://localhost:${port}/api/home`, { signal: AbortSignal.timeout(1000) });
+    const res = await fetch(`http://${address}:${port}/api/home`, { signal: AbortSignal.timeout(1000) });
     const other = (await res.json()) as Partial<Home>;
     return other.app === "lore-builder" && other.version === version;
   } catch { return false; }
@@ -240,25 +263,44 @@ async function alreadyRunning(port: number): Promise<boolean> {
 
 const PORTS_TO_TRY = 10;
 
+/** The addresses of this computer on its networks, without those of virtual machines and containers. */
+const ownAddresses = () => Object.entries(networkInterfaces())
+  .filter(([name]) => !/^(docker|br-|veth|virbr|vEthernet)/.test(name))
+  .flatMap(([, list]) => list ?? []).filter((a) => !a.internal && a.family === "IPv4").map((a) => a.address);
+
+const inUrl = (ip: string) => isIP(ip) === 6 ? `[${ip}]` : ip;
+
 /** Starts the editor on `universe`, or else on the last world used, or else on the start screen. */
-export function start(universe: Universe | undefined, port: number, openBrowser: boolean, lastPort = port + PORTS_TO_TRY) {
-  const recent = new RecentWorlds(), server = createLoreServer(recent);
+export function start(universe: Universe | undefined, config: Config, port: number, openBrowser: boolean, lastPort = port + PORTS_TO_TRY) {
+  const recent = new RecentWorlds(), server = createLoreServer(recent, config);
   const root = universe?.root ?? recent.list()[0]?.root;
+  const address = config.listen ? config.address : "127.0.0.1", everywhere = address === "0.0.0.0" || address === "::";
+  // Listening on one network only, the editor does not answer on localhost.
+  const here = everywhere || address === "127.0.0.1" ? "localhost" : inUrl(address);
   const announce = (p: number) => {
-    console.log(`\n  Lore Builder ${version}\n  Address: http://localhost:${p}\n${root ? `  World:   ${root}\n` : ""}`);
-    if (openBrowser) openInBrowser(`http://localhost:${p}/${root ? `?world=${encodeURIComponent(root)}` : ""}`);
+    console.log(`\n  Lore Builder ${version}\n  Address: http://${here}:${p}\n${root ? `  World:   ${root}\n` : ""}`);
+    if (openBrowser) openInBrowser(`http://${here}:${p}/${root ? `?world=${encodeURIComponent(root)}` : ""}`);
+  };
+  const announceNetwork = (p: number) => {
+    const urls = (everywhere ? ownAddresses() : [inUrl(address)]).map((ip) => `http://${ip}:${p}`);
+    console.log(`On another device, open ${urls.join(" or ") || "the address of this computer"}`);
+    console.log(config.whitelist.length ? `Allowed devices: ${config.whitelist.join(", ")}\n`
+      : "The whitelist in config.yaml is empty, so every other device is refused. It will show its address, to add there.\n");
   };
   server.on("error", async (e: NodeJS.ErrnoException) => {
     server.emit("close"); // stops watching the files
+    if (e.code === "EADDRNOTAVAIL") { console.error(`${address} is not an address of this computer: change address in config.yaml.`); process.exit(1); }
     if (e.code !== "EADDRINUSE") { console.error(e.message); process.exit(1); }
-    if (await alreadyRunning(port)) {
+    if (await alreadyRunning(here, port)) {
       announce(port);
-      console.log("It was already running.");
-    } else if (port < lastPort) start(universe, port + 1, openBrowser, lastPort);
-    else { console.error(`Ports up to ${port} are already in use, try --port with another one.`); process.exit(1); }
+      console.log("It was already running. If you changed config.yaml, stop it in its own window, then start it again.");
+    } else if (port < lastPort) start(universe, config, port + 1, openBrowser, lastPort);
+    else { console.error(`Ports up to ${port} are already in use, try another one: port in config.yaml.`); process.exit(1); }
   });
-  server.listen(port, "127.0.0.1", () => {
-    announce((server.address() as { port: number }).port);
+  server.listen(port, address, () => {
+    const { port: actual } = server.address() as { port: number };
+    announce(actual);
+    if (config.listen) announceNetwork(actual);
     console.log("Keep this window open while you work. To stop, close it or press Ctrl+C.");
   });
 }

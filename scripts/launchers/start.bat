@@ -5,5 +5,5 @@ if not exist "%~dp0app\runtime\node.exe" (
   pause
   exit /b 1
 )
-"%~dp0app\runtime\node.exe" "%~dp0app\lib\cli.js" start %*
+"%~dp0app\runtime\node.exe" "%~dp0app\lib\cli.js" start --config "%~dp0config.yaml" %*
 if errorlevel 1 pause

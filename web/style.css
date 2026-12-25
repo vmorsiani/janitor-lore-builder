@@ -216,3 +216,4 @@ dialog p { margin: 0; }
   nav, #editor, aside { border: 0; border-bottom: 1px solid var(--line); overflow: visible; }
   #tree { max-height: 40vh; overflow-y: auto; }
 }
+@media (max-width: 480px) { header { flex-wrap: wrap; } }
