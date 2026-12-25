@@ -229,9 +229,14 @@ export function createCard(universe: Universe, { name, to, type }: NewCard): str
   return createAt(universe, `${folderFor(universe, to)}/${slug(name)}.md`, name, "", isSection ? to : type);
 }
 
+const worldText = (name: string) => `World: ${name.trim()}\n\nLocations:\n${listOf("location")}`;
+
 /** Creates the card of the world, with the list of its locations. */
-export const createWorldCard = (universe: Universe, name: string) =>
-  createAt(universe, WORLD_CARD, name, `World: ${name.trim()}\n\nLocations:\n${listOf("location")}`);
+export const createWorldCard = (universe: Universe, name: string) => createAt(universe, WORLD_CARD, name, worldText(name));
+
+/** Whether it is still the card that came with a new world: nobody wrote what it says. */
+export const isStarter = (card: Card) => card.isWorld && card.body === worldText(card.name)
+  && sameValue(card.meta, { name: card.name, keys: [card.name] });
 
 /** Creates the card of a folder of cards that has none. */
 export function createMissingCard(universe: Universe, rel: string): string {

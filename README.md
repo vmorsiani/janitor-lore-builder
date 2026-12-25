@@ -138,6 +138,7 @@ You can upload the export, change entries on JanitorAI (scripts, for example), t
 
 - Only the fields changed online are updated. What you changed here in the meantime is kept.
 - If the same field changed on both sides, the editor shows both versions and asks. On the command line, use `--keep local` or `--keep online`. A text that you do not keep goes to the trash can.
+- The card that comes with a new world is not asked about as long as you have not edited it: it takes what JanitorAI has. If that entry has no text there, the card keeps its own, because a card without a text is not exported.
 - `{{children}}` and the lists of one type stay in place, unless the generated list itself was edited online: you are asked then too.
 - If an entry's card is in the trash can, you are asked whether to restore it (on the command line, `--skip-trashed` leaves it there).
 - Entries created online go to the section of their tag, or to `world/_inbox` without a tag. `import` never deletes a card, it only reports the ones missing online.

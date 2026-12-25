@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { build } from "../core/export.js";
+import { importJson } from "../core/import.js";
 import { lint } from "../core/lint.js";
 import { Universe } from "../core/universe.js";
 import { folderName } from "../core/names.js";
@@ -22,6 +23,40 @@ test("a new world has its settings and its world card, and can be exported at on
   assert.throws(() => createWorld("Other", join(dir, "new folder")), /already exists/);
   assert.throws(() => createWorld("x", "relative/path"), /full path/);
   assert.throws(() => createWorld(" ", join(dir, "x")), /a name/);
+});
+
+test("the first import into a new world asks nothing", () => {
+  const entry = (id: string, more: object) => ({ id, name: "Isle", tags: ["world"], key: [], content: "", case_sensitive: true, ...more });
+  const other = entry("b", { name: "Bay", tags: ["location"], key: ["bay"], content: "Cold." });
+  const into = (name: string, ...data: object[]) => {
+    const u = createWorld("Isle", join(dir, name)), result = importJson(u, data);
+    assert.deepEqual([result.errors, result.conflicts], [[], []]);
+    return { u, result, world: u.loadAll().find((c) => c.isWorld)!, json: () => JSON.parse(build(u).json!) as Record<string, any>[] };
+  };
+  const list = "World: Isle\n\nLocations:\n- Bay: Mine";
+  const full = into("full", entry("a", { content: list, key: ["isle", "sea"] }), other);
+  assert.deepEqual([full.world.id, full.world.body], ["a", list]); // as it came
+  assert.deepEqual(full.json().map((e) => [e.id, e.key, e.content, e.case_sensitive]), [["a", ["isle", "sea"], list, true], ["b", ["bay"], "Cold.", true]]);
+
+  const constant = into("constant", entry("a", { content: "Always.", constant: true }), other);
+  assert.deepEqual(constant.json().map((e) => [e.id, e.key, e.content]), [["a", [], "Always."], ["b", ["bay"], "Cold."]]);
+
+  const data = [entry("a", {}), other], empty = into("empty", ...data);
+  assert.deepEqual(empty.json().map((e) => [e.id, e.key, e.content, e.case_sensitive]),
+    [["a", ["Isle"], "World: Isle\n\nLocations:\n- Bay", true], ["b", ["bay"], "Cold.", true]]);
+  const again = importJson(empty.u, data);
+  assert.deepEqual([again.conflicts, again.updated], [[], 0]);
+
+  const without = into("without", other);
+  assert.equal(without.result.messages.join(), "");
+  assert.equal(without.json().length, 2);
+});
+
+test("the first import still asks about a world card that was edited", () => {
+  const u = createWorld("Isle", join(dir, "edited")), card = u.file("_index.md");
+  writeFileSync(card, readFileSync(card, "utf8").replace("World: Isle", "My own text."));
+  const { conflicts } = importJson(u, [{ id: "a", name: "Isle", tags: ["world"], key: ["sea"], content: "Theirs." }]);
+  assert.deepEqual(conflicts.map((c) => c.field), ["keys", "text"]);
 });
 
 test("the demo opens as a copy, which keeps its changes", () => {

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Card, DEFAULTS, flat, LOGIC, LoreError, type Meta, sameValue, slug } from "./card.js";
-import { addMissingLists, fileByTag, freePath, type Moved, moveTree, sectionFor } from "./edit.js";
+import { addMissingLists, fileByTag, freePath, isStarter, type Moved, moveTree, sectionFor } from "./edit.js";
 import { listsOf, ordered, parentsOf, render, toJson } from "./export.js";
 import { idProblems } from "./ids.js";
 import { showProblem } from "./lint.js";
@@ -264,9 +264,18 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
     const known = bases.map((s) => knownAs(s, card, e.id)).filter((k) => k !== undefined);
     const meta: Meta = { ...card.meta, id: e.id }, changed: string[] = [];
     let { body } = card;
+    // The user wrote nothing in the card of a new world, so there is nothing to ask: JanitorAI's version is taken.
+    // Except an empty text, which would take the entry out of the export: the card then keeps its text and its keys.
+    const starter = !known.length && isStarter(card), text = clean(e.content);
+    if (starter && !text) result.messages.push(`"${card.name}" has no text on JanitorAI: its card here keeps the text it was created with`);
 
     /** Whether to take the online value. With several likely bases, only when none of them makes it a loss. */
     const takeOnline = (field: string, isBaseOf: (side: Side, k: Known) => boolean, local: unknown, online: unknown, note?: string) => {
+      if (starter) {
+        if (!text && (field === "content" || (field === "key" && !(online as unknown[]).length))) return false;
+        changed.push(labelOf(field));
+        return true;
+      }
       if (known.some((k) => isBaseOf("online", k))) return false;
       if (known.length && !note && known.every((k) => isBaseOf("local", k))) { changed.push(labelOf(field)); return true; }
       const conflict: Conflict = {
@@ -294,8 +303,8 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
       if (turnedOn) published.add(card.rel);
     }
 
-    const text = clean(e.content), last = known.at(-1);
-    const lists = last?.lists ?? (last?.path ? {} : listsOf(card, cards)); // an older export has no path and tells nothing about lists
+    const last = known.at(-1);
+    const lists = starter && text ? {} : last?.lists ?? (last?.path ? {} : listsOf(card, cards)); // an older export has no path and tells nothing about lists
     if (text !== clean(render(card, cards))) {
       const hasLists = Object.keys(lists).length > 0;
       const restored = hasLists ? restoreLists(text, lists, body) : text;
@@ -307,12 +316,12 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
       if (restored !== body && takeOnline("content", isBaseOf, body, restored ?? text, note)) body = restored ?? text;
     }
 
-    if (takeOrder) {
+    if (takeOrder || starter) {
       meta.order = regular ? e.priority : i + 1;
       for (const k of ["priority", "insertion_order"]) if (regular || !(k in e)) delete meta[k]; else meta[k] = e[k];
     }
     imported.set(e, { entry: e, path: card.rel, ...(Object.keys(lists).length > 0 && { lists }) });
-    if (changed.length) result.messages.push(`${card.rel}: updated from JanitorAI (${changed.join(", ")})`);
+    if (changed.length && !starter) result.messages.push(`${card.rel}: updated from JanitorAI (${changed.join(", ")})`);
     if (body !== card.body || !sameValue(meta, card.meta) || published.has(card.rel)) toSave.push(new Card(card.rel, meta, body));
   }
   if (result.conflicts.length) return { ...result, messages: [] };
@@ -376,7 +385,7 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
   if (matched.size) result.messages.push(`${matched.size} card(s) linked to their id on JanitorAI`);
   const online = new Set(data.map((e) => e.id)), reattached = new Set(matched.values());
   for (const c of cards) {
-    if (c.isEntry && !(c.id && online.has(c.id)) && !reattached.has(c)) {
+    if (c.isEntry && !(c.id && online.has(c.id)) && !reattached.has(c) && (history.length || !isStarter(c))) {
       result.messages.push(`! missing from the imported JSON (nothing is deleted): ${c.rel}`);
     }
   }
