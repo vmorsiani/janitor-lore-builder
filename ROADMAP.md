@@ -12,6 +12,7 @@
 - Export to SillyTavern, as a World Info file.
 - Bots: the characters one chats with, next to the world, with a character file for SillyTavern.
 - Open the editor from another device, with a whitelist in `config.yaml`.
+- Sections to fill in for characters and locations.
 
 ## Next
 - Import from SillyTavern, if the export proves useful.

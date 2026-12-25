@@ -144,6 +144,15 @@ Other JanitorAI fields (`probability`, `constant`, `enabled`, `activationScript`
 
 No setting of an entry is lost on the way. Scripts, inclusion groups and extensions are kept in the card and exported unchanged. Fields that this tool does not know go under `janitor:` in the card and are exported exactly as they came. The editor shows them under **Advanced**. Only an entry with an empty text is left out of the export.
 
+### Sections of a character or a location
+
+A blank page is a hard start. In a character or a location, **Insert sections** under the text adds headings to fill in, without changing what is already written:
+
+- a character: Identity, Appearance, Voice & behavior, Ties
+- a location: Overview, Atmosphere, People, What happens here
+
+They are ordinary Markdown headings (`## Identity`), and nothing makes you use them. One that you leave empty is not exported, and the editor reminds you what it is for.
+
 ### The list of what is inside
 
 `{{children}}` is replaced with the enabled cards directly inside the card, with their `summary` if they have one, under the name of their type:
@@ -157,7 +166,7 @@ To choose what goes where, `{{children:character}}` lists only the characters, `
 
 When a list has a single type, a line written just above it is used as the heading instead. In the card of the world, `{{children}}` lists all the cards directly in the sections, which can be long: a new world starts with `{{children:location}}`.
 
-A card with cards inside always has a list: the editor and `import` add `{{children}}` at the end of the text when there is none of either form. A card **without a text** is only a line in that list. **With a text and `keys`**, it is also an entry.
+A card with cards inside always has a list: the editor and `import` add `{{children}}` at the end of the text, or before these sections, when there is none of either form. A card **without a text** is only a line in that list. **With a text and `keys`**, it is also an entry.
 
 ## Sections and tags
 

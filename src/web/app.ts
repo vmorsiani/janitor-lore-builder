@@ -9,7 +9,7 @@ import type { BuildResult } from "../core/export.js";
 import type { BotExport, SillyTavernResult } from "../core/sillytavern.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import { folderName, janitorFile, sillyTavernFile } from "../core/names.js";
-import { CHARACTERS, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag } from "../core/sections.js";
+import { addHeadings, CHARACTERS, headingsFor, headingsIn, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag, withoutEmptyHeadings } from "../core/sections.js";
 import type { Trashed } from "../core/trash.js";
 import { ancestorsOf, DRAFTS, folderOf, INBOX, insideOf, isCardPath, isInside, parentOf, placeOf, topOf, WORLD_CARD } from "../core/tree.js";
 import type { FolderList, Opened, WorldInfo } from "../core/worlds.js";
@@ -159,7 +159,7 @@ function change(card: CardView, field: string, next: unknown) {
   const { fields } = draftOf(card);
   if (same(card.meta[field], next)) delete fields[field];
   else fields[field] = next ?? null;
-  if (field === "tags") showType();
+  if (field === "tags") { showType(); showHeadings(); }
   changed(card);
 }
 
@@ -167,6 +167,7 @@ function changeBody(card: CardView, text: string) {
   const draft = draftOf(card);
   if (text === card.body) delete draft.body;
   else draft.body = text;
+  showHeadings();
   changed(card);
 }
 
@@ -448,7 +449,7 @@ function cardButton(card: CardView): HTMLElement {
     drafts.has(card.path) && h("span", { className: "mark" }, "unsaved"),
     isDraft(card.path) && h("span", { className: "mark", title: "Exported as disabled" }, "draft"),
     isOff(card) && h("span", { className: "mark", title: by ? `Off because ${nameOf(by)} is off` : "Disabled" }, by ? "parent off" : "off"),
-    isListed(card) && !isOff(card) && !bodyOf(card).trim() && h("span", { className: "mark", title: "It has no text: only a line in a list" }, "list only"),
+    isListed(card) && !isOff(card) && !withoutEmptyHeadings(bodyOf(card)).trim() && h("span", { className: "mark", title: "It has no text: only a line in a list" }, "list only"),
     level && h("span", { className: `mark ${level}`, title: own.map((p) => p.message).join("\n") }, level === "error" ? "error" : String(own.length)));
   button.dataset.key = card.path;
   button.setAttribute("role", "button");
@@ -709,6 +710,34 @@ function listMenu(card: CardView, body: HTMLTextAreaElement): HTMLElement {
   return select;
 }
 
+/** Draws the headings to fill in again. */
+let showHeadings = () => {};
+
+/** Offers the headings for the type of the card, then tells what to write under those still empty. */
+function headingsField(card: CardView, body: HTMLTextAreaElement): HTMLElement {
+  const box = h("div", { className: "headings" });
+  showHeadings = () => {
+    const now = current(card), headings = now.path === WORLD_CARD ? [] : headingsFor(tagsOf(now)), there = headingsIn(bodyOf(now));
+    const missing = headings.filter((x) => !there.has(x.title.toLowerCase())), empty = headings.filter((x) => there.get(x.title.toLowerCase()));
+    box.replaceChildren(...[
+      missing.length > 0 && h("button", {
+        type: "button", title: `Adds ${missing.map((x) => x.title).join(", ")} at the end of the text`,
+        onclick: () => {
+          const { text, cursor } = addHeadings(body.value, headings);
+          body.value = text;
+          changeBody(current(card), text);
+          body.focus();
+          body.setSelectionRange(cursor, cursor);
+        },
+      }, missing.length === headings.length ? "Insert sections" : "Insert the missing sections"),
+      empty.length > 0 && h("div", { className: "hint" }, "Still empty, so not sent to the model:",
+        h("ul", {}, ...empty.map((x) => h("li", {}, h("strong", {}, x.title), `: ${x.hint}`)))),
+    ].filter((x) => x !== false));
+  };
+  showHeadings();
+  return box;
+}
+
 /** The text of the card, with a "?" that explains the automatic lists. */
 function textField(card: CardView, label: string): HTMLElement {
   const world = card.path === WORLD_CARD;
@@ -730,7 +759,7 @@ function textField(card: CardView, label: string): HTMLElement {
   button.setAttribute("aria-controls", help.id);
   return h("div", { className: "field" },
     h("div", { className: "text-label" }, h("label", { htmlFor: body.id }, label), button),
-    help, body,
+    help, body, headingsField(card, body),
     (world || allInside(card.path).length > 0 || LIST.test(bodyOf(card))) && listMenu(card, body));
 }
 let helpOpen = false;
@@ -742,6 +771,7 @@ function renderEditor() {
   if (!card) {
     actions = h("div");
     banner = h("div");
+    showHeadings = () => {};
     if (trashOpen) return renderTrash();
     $("editor").replaceChildren(banner, h("p", { className: "empty" },
       state.cards.length ? "Pick a card on the left." : "No card yet. Create one with a + on the left, or bring your lorebook from JanitorAI with Import JSON."));

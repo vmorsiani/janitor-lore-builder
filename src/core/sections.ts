@@ -70,3 +70,63 @@ export function isOfType(tags: string[], type: string): boolean {
   return sameTag(tag, type) || (section !== undefined && section === sectionOf(tag));
 }
 export const sectionNamed = (type: string) => all.find((s) => [s.tag, s.dir, s.label].some((name) => sameTag(name, type)));
+
+/** Headings to fill in, for the text of a card of some types. */
+export interface Heading { title: string; hint: string }
+const HEADINGS: Record<string, Heading[]> = {
+  character: [
+    { title: "Identity", hint: "who they are, their age, role and past" },
+    { title: "Appearance", hint: "face, build, clothes, what one notices first" },
+    { title: "Voice & behavior", hint: "how they talk, their habits, what they do under pressure" },
+    { title: "Ties", hint: "who matters to them, and why" },
+  ],
+  location: [
+    { title: "Overview", hint: "what it is, where it is, its size and age" },
+    { title: "Atmosphere", hint: "what one sees, hears and smells, by day and by night" },
+    { title: "People", hint: "who lives, works or meets there" },
+    { title: "What happens here", hint: "daily life, customs, trouble" },
+  ],
+};
+const TITLES = new Set(Object.values(HEADINGS).flat().map((h) => h.title.toLowerCase()));
+
+/** The headings offered for a card with these tags. Empty for most types. */
+export const headingsFor = (tags: string[]): Heading[] => HEADINGS[sectionOf(tags[mainTag(tags)] ?? "")?.tag ?? ""] ?? [];
+
+const titleIn = (line: string) => /^##\s+(.*?)\s*$/.exec(line)?.[1]?.toLowerCase();
+
+/** The text cut before each heading offered above. The first part is what comes before them. */
+function parts(text: string): { title?: string; start: number; end: number; empty: boolean }[] {
+  const found: { title?: string; start: number; end: number; empty: boolean }[] = [{ start: 0, end: text.length, empty: false }];
+  for (const m of text.matchAll(/^#{1,2}\s.*$/gm)) {
+    const title = titleIn(m[0]);
+    found.at(-1)!.end = m.index;
+    found.push({ ...(title !== undefined && TITLES.has(title) && { title }), start: m.index, end: text.length, empty: false });
+  }
+  for (const p of found) p.empty = p.title !== undefined && !text.slice(p.start, p.end).replace(/^.*/, "").trim();
+  return found;
+}
+
+/** The headings offered above that are in the text, in lower case, and whether nothing is written under them. */
+export const headingsIn = (text: string) => new Map(parts(text).flatMap((p) => (p.title === undefined ? [] : [[p.title, p.empty] as const])));
+
+/** The text without the headings offered above that nobody filled in. Any other text is returned as it is. */
+export function withoutEmptyHeadings(text: string): string {
+  const all = parts(text);
+  return all.some((p) => p.empty) ? all.filter((p) => !p.empty).map((p) => text.slice(p.start, p.end)).join("").trim() : text;
+}
+
+/** Adds the missing headings at the end. `cursor` is where to write under the first one. */
+export function addHeadings(text: string, headings: Heading[]): { text: string; cursor: number } {
+  const there = headingsIn(text), missing = headings.filter((h) => !there.has(h.title.toLowerCase()));
+  const before = text.trim() ? `${text.trimEnd()}\n\n` : "";
+  if (!missing.length) return { text, cursor: text.length };
+  return { text: before + missing.map((h) => `## ${h.title}\n`).join("\n\n"), cursor: before.length + `## ${missing[0]!.title}\n`.length };
+}
+
+/** Adds a list at the end, or before the headings offered above so that it does not become part of the last one. */
+export function addList(text: string, list: string): string {
+  const first = parts(text).find((p) => p.title !== undefined);
+  if (!first) return `${text}\n\n${list}`;
+  const before = text.slice(0, first.start).trimEnd();
+  return `${before && `${before}\n\n`}${list}\n\n${text.slice(first.start)}`;
+}

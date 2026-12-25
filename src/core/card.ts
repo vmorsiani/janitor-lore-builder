@@ -1,5 +1,5 @@
 import { Document, isCollection, isMap, isScalar, parseDocument, type Tags, visit } from "yaml";
-import { sectionIn } from "./sections.js";
+import { sectionIn, withoutEmptyHeadings } from "./sections.js";
 import { DRAFTS, folderOf, parentOf, topOf, WORLD_CARD } from "./tree.js";
 
 export type Meta = Record<string, unknown>;
@@ -78,7 +78,9 @@ export class Card {
   /** In _drafts/: exported as disabled, until it is moved elsewhere. */
   get isDraft() { return topOf(this.rel) === DRAFTS; }
   /** Whether it is exported. Without a text, a card is only a line in a list. */
-  get isEntry() { return this.body !== ""; }
+  /** The text to export: a heading that nobody filled in is left out. */
+  get text() { return withoutEmptyHeadings(this.body); }
+  get isEntry() { return this.text !== ""; }
   /** Whether it can be in a generated list: the one of its parent, or directly in a section, the one of the world. */
   get isListed() { return this.dir !== "" && !this.dir.startsWith("_") || this.parent !== undefined; }
 

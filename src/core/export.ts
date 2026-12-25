@@ -28,7 +28,7 @@ export const isGenerated = (card: Card) => LIST.test(card.body);
  */
 export function listsOf(card: Card, cards: Card[]): Record<string, string> {
   const lists: Record<string, string> = {}, inside = isGenerated(card) ? childrenOf(card, cards) : [];
-  for (const m of card.body.matchAll(new RegExp(LIST, "gi"))) {
+  for (const m of card.text.matchAll(new RegExp(LIST, "gi"))) {
     const [placeholder, type] = m;
     if (placeholder in lists) continue;
     const groups = new Map<string, { rank: number; lines: string[] }>();
@@ -38,7 +38,7 @@ export function listsOf(card: Card, cards: Card[]): Record<string, string> {
       group.lines.push(c.summary ? `- ${c.name}: ${c.summary}` : `- ${c.name}`);
       groups.set(label, group);
     }
-    const above = /([^\n]+)\n?$/.exec(card.body.slice(0, m.index))?.[1]?.trim();
+    const above = /([^\n]+)\n?$/.exec(card.text.slice(0, m.index))?.[1]?.trim();
     const hasHeading = groups.size === 1 && above && !above.endsWith("}}");
     lists[placeholder] = [...groups].sort(([a, x], [b, y]) => x.rank - y.rank || compare(a, b))
       .flatMap(([label, { lines }]) => (hasHeading ? lines : [`${label}:`, ...lines])).join("\n");
@@ -48,7 +48,7 @@ export function listsOf(card: Card, cards: Card[]): Record<string, string> {
 
 /** The text sent to the model, with {{children}} replaced with its list. */
 export function render(card: Card, cards: Card[]): string {
-  let text = card.body;
+  let { text } = card;
   for (const [placeholder, list] of Object.entries(listsOf(card, cards))) text = text.replaceAll(placeholder, () => list);
   return text;
 }

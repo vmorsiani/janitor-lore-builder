@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync } fro
 import { dirname, join } from "node:path";
 import { Card, CHILDREN, DEFAULTS, LOGIC, LoreError, type Meta, parseCard, sameValue, slug } from "./card.js";
 import { childrenOf, isOn } from "./export.js";
-import { CHARACTERS, LIST, listOf, LOCATIONS, mainTag, sectionIn, sectionOf, withMainTag } from "./sections.js";
+import { addList, CHARACTERS, LIST, listOf, LOCATIONS, mainTag, sectionIn, sectionOf, withMainTag } from "./sections.js";
 import { ancestorsOf, DRAFTS, folderOf, INBOX, insideOf, isCardPath, isInside, placeOf, topOf, WORLD_CARD } from "./tree.js";
 import { hash, type Universe } from "./universe.js";
 
@@ -129,14 +129,14 @@ export function fileByTag(universe: Universe, card: Card): Moved {
 }
 
 /**
- * Adds the list of what is inside at the end of the cards that have cards inside but no list at all.
+ * Adds the list of what is inside, at the end or before the headings to fill in, to the cards that have cards inside but no list at all.
  * The rest of the text is not changed. A card without a text is left alone: it is not an entry, only a line in a list.
  */
 export function addMissingLists(universe: Universe) {
   const { cards } = universe.load();
   for (const c of cards) {
     if (c.isWorld || !c.isEntry || LIST.test(c.body) || !childrenOf(c, cards).length) continue;
-    universe.save(new Card(c.rel, c.meta, `${c.body}\n\n${CHILDREN}`));
+    universe.save(new Card(c.rel, c.meta, addList(c.body, CHILDREN)));
   }
 }
 

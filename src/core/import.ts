@@ -307,13 +307,13 @@ export function importJson(universe: Universe, raw: unknown, { acceptIds = false
     const lists = starter && text ? {} : last?.lists ?? (last?.path ? {} : listsOf(card, cards)); // an older export has no path and tells nothing about lists
     if (text !== clean(render(card, cards))) {
       const hasLists = Object.keys(lists).length > 0;
-      const restored = hasLists ? restoreLists(text, lists, body) : text;
+      const restored = hasLists ? restoreLists(text, lists, card.text) : text;
       const isBaseOf = (side: Side, k: Known) => side === "online" ? clean(k.entry.content) === text
-        : body === (hasLists ? restoreLists(clean(k.entry.content), k.lists ?? lists, body) : clean(k.entry.content));
+        : card.text === (hasLists ? restoreLists(clean(k.entry.content), k.lists ?? lists, card.text) : clean(k.entry.content));
       const note = restored === undefined
         ? "Its automatic list was edited on JanitorAI. The list comes from the short descriptions of the cards: keep yours and edit them there. Otherwise this list stays as it is in the text."
         : undefined;
-      if (restored !== body && takeOnline("content", isBaseOf, body, restored ?? text, note)) body = restored ?? text;
+      if (restored !== card.text && takeOnline("content", isBaseOf, body, restored ?? text, note)) body = restored ?? text;
     }
 
     if (takeOrder || starter) {

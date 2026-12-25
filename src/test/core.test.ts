@@ -13,6 +13,7 @@ import { importJson } from "../core/import.js";
 import { lint } from "../core/lint.js";
 import { buildSillyTavern } from "../core/sillytavern.js";
 import { closest } from "../core/similar.js";
+import { addHeadings, headingsFor } from "../core/sections.js";
 import { simulate } from "../core/sim.js";
 import { emptyTrash, listTrash, restoreCard } from "../core/trash.js";
 import { hash, Universe } from "../core/universe.js";
@@ -893,4 +894,46 @@ test("the SillyTavern export has the same entries, in its own format, and leaves
   assert.deepEqual(readdirSync(join(dir, "dist")).filter((f) => f.endsWith(".json")).map((f) => readFileSync(join(dir, "dist", f), "utf8")), before);
   const chained = Object.values(JSON.parse(buildSillyTavern(u, true).json!).entries as Record<string, any>);
   assert.ok(chained.every((e) => e.preventRecursion === false));
+});
+
+test("sections: only the missing headings are added, and an empty one is not exported", () => {
+  const headings = headingsFor(["character"]), odile = u.loadAll().find((c) => c.rel === ODILE)!;
+  assert.deepEqual(headingsFor(["item"]), []);
+  const empty = addHeadings("", headings);
+  assert.equal(empty.text.slice(0, empty.cursor), "## Identity\n");
+  assert.equal(addHeadings(empty.text, headings).text, empty.text);
+  const added = addHeadings("Tall.\n\n## appearance\nGrey braid.\n\n### Hands\nInk.", headings).text;
+  assert.deepEqual(added.match(/^## .*/gm), ["## appearance", "## Identity", "## Voice & behavior", "## Ties"]);
+
+  const before = exported(), { text } = addHeadings(odile.body, headings);
+  saveCard(u, ODILE, hash(u.read(ODILE)), { fields: {}, body: text });
+  assert.deepEqual(exported(), before);
+  saveCard(u, ODILE, hash(u.read(ODILE)), { fields: {}, body: text.replace("## Ties", "## Ties\nBram Tillery.") });
+  assert.equal(exported().find((e) => e.name === "Odile Marsh")!.content, `${odile.body}\n\n## Ties\nBram Tillery.`);
+  saveCard(u, ODILE, hash(u.read(ODILE)), { fields: {}, body: empty.text });
+  assert.ok(!exported().some((e) => e.name === "Odile Marsh"));
+});
+
+test("sections: other headings are exported as they are, even empty", () => {
+  const body = "# Odile\n\n## Notes\n\n## Secrets\nNone.\n\n##";
+  saveCard(u, ODILE, hash(u.read(ODILE)), { fields: {}, body });
+  assert.equal(exported().find((e) => e.name === "Odile Marsh")!.content, body);
+});
+
+test("sections: an import brings an online edit without a question, and keeps the empty ones otherwise", () => {
+  const odile = u.loadAll().find((c) => c.rel === ODILE)!, body = addHeadings(odile.body, headingsFor(["character"])).text.trim();
+  saveCard(u, ODILE, hash(u.read(ODILE)), { fields: {}, body });
+  const online = uploaded();
+  importJson(u, online);
+  assert.equal(u.loadAll().find((c) => c.rel === ODILE)!.body, body);
+  online.find((e) => e.name === "Odile Marsh")!.content = "Changed online.";
+  assert.deepEqual(importJson(u, online).conflicts, []);
+  assert.equal(u.loadAll().find((c) => c.rel === ODILE)!.body, "Changed online.");
+});
+
+test("sections: the list of what is inside goes before them", () => {
+  const rel = "locations/cove.md";
+  writeFileSync(u.file(rel), "---\nname: Cove\nkeys: [cove]\n---\nA cove.\n\n## Overview\nSmall.\n\n## People\n");
+  createCard(u, { name: "Cave", to: rel, type: "location" });
+  assert.match(u.read(rel), /A cove\.\n\n\{\{children\}\}\n\n## Overview\nSmall\.\n\n## People/);
 });
