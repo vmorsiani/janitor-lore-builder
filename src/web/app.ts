@@ -985,10 +985,20 @@ async function showNotes({ notKept, pronouns }: Pick<SillyTavernResult, "notKept
       " extension and turn on “JanitorAI: compatibility macros” in its settings. It needs SillyTavern 1.17 or later, with its Experimental Macro Engine turned on."));
 }
 
+/** The card about the same character as a bot: the one with its name, preferably a character. */
+function ownCardOf(bot: Bot): CardView | undefined {
+  const key = (name: string) => name.trim().toLowerCase(), same = state.cards.filter((c) => c.path !== WORLD_CARD && key(c.name) === key(botName(bot)) && withoutEmptyHeadings(c.body).trim());
+  return same.find((c) => isOfType(tagsOf(c), "character")) ?? same[0];
+}
+
 async function exportBot(bot: Bot) {
   if (botDrafts.has(bot.file)) return toast("Save or revert this bot first");
   const lorebook = h("input", { type: "checkbox", checked: true }), { chain, content } = chainOption();
-  const lorebookOptions = h("div", {}, ...content);
+  const own = ownCardOf(bot), leaveOut = h("input", { type: "checkbox", checked: true });
+  const lorebookOptions = h("div", {},
+    own && h("label", { className: "checkbox" }, leaveOut, "Leave out this bot's own card"),
+    own && h("p", { className: "hint" }, `On, the card ${own.name} is not in this lorebook, since the bot already says who the character is. It stays in your world, with the cards inside it, and in the lists. Turn it off if other bots use this lorebook too.`),
+    ...content);
   lorebook.onchange = () => { lorebookOptions.hidden = !lorebook.checked; };
   const how = await choose(`Export ${botName(bot)} to SillyTavern`, [DOWNLOAD, COPY],
     h("p", {}, "Drag the downloaded file onto the SillyTavern page, or use Import Character from File in its characters panel. The bot is then in that panel; open it to get its lorebook. Each import creates a new character. To change one that exists, copy the fields one by one."),
@@ -998,7 +1008,7 @@ async function exportBot(bot: Bot) {
     h("p", { className: "hint" }, "If you share this file, whoever gets it can read all of it: the bot and, if you include it, the whole lorebook with its secrets."));
   if (!how) return;
   if (lorebook.checked && drafts.size) return saveFirst();
-  const result = await api<BotExport>("bot/export", { file: bot.file, withLorebook: lorebook.checked, chain: chain.checked });
+  const result = await api<BotExport>("bot/export", { file: bot.file, withLorebook: lorebook.checked, chain: chain.checked, ...(own && leaveOut.checked && { ownCard: own.path }) });
   if (!result.json) return notExported(result.errors);
   if (how === "download" && result.png) downloadFile(result.png.fileName, Uint8Array.from(atob(result.png.data), (c) => c.charCodeAt(0)), "image/png");
   else if (!await deliver(how, result.fileName, result.json)) return;

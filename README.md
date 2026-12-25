@@ -86,6 +86,7 @@ The **Bots** tab, above the filter, holds the characters you chat with. A bot is
 - **Make a bot from this card**, on a character card, starts the description with the text of that card.
 - Drop an image on the bot, PNG, JPEG or WebP, to make it its avatar.
 - **Export to SillyTavern** makes a character file, with the lorebook inside if you want: a PNG to drag onto the SillyTavern page, or a JSON if the bot has no image. Anyone who gets the file can read all that is inside. SillyTavern then offers to import that lorebook when you open the character.
+- **Leave out this bot's own card**, in that export, is on by default when a card has the same name as the bot: the description of the bot already says who the character is, so their card would only repeat it. The card stays in the world, and those inside it are still exported. This lorebook is then named after the bot too, so that SillyTavern does not replace the whole world with it.
 
 Bots are included in the backups, and a removed one goes to the trash can.
 

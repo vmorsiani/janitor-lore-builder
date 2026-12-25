@@ -165,7 +165,7 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
     "/api/bot/image": (u, b) => { setBotImage(u, b.file, b.png); return {}; },
     "/api/bot/remove": (u, b) => { removeBot(u, b.file, b.hash); return {}; },
     "/api/bot/restore": (u, b) => ({ file: restoreBot(u, b.file) }),
-    "/api/bot/export": (u, b) => exportBot(u, b.file, b.withLorebook === true, b.chain === true),
+    "/api/bot/export": (u, b) => exportBot(u, b.file, b.withLorebook === true, b.chain === true, typeof b.ownCard === "string" ? b.ownCard : undefined),
     "/api/backup": (u) => ({ folder: backUp(u) }),
     "/api/backups": (u) => listBackups(u),
     "/api/backup/restore": (u, b) => ({ folder: restoreBackup(u, b.name) }),

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -118,4 +118,19 @@ test("the pronouns of JanitorAI are reported, and the text is exported as it is"
   assert.equal(JSON.parse(r.json!).data.scenario, scenario);
   assert.deepEqual(exportBot(u, file, false).pronouns, [mine]);
   assert.deepEqual(buildSillyTavern(u).pronouns, [card]);
+});
+
+test("a bot can be exported without its own card, which stays in the world", () => {
+  const file = "odile-marsh.yaml", own = "characters/odile-marsh.md";
+  writeFileSync(join(u.world, "characters", "logbook.md"), "---\nname: Logbook\nkeys: [logbook]\n---\nHers.\n");
+  mkdirSync(join(u.world, "characters", "odile-marsh"));
+  writeFileSync(join(u.world, "characters", "odile-marsh", "pipe.md"), "---\nname: Pipe\nkeys: [pipe]\n---\nHers.\n");
+  const book = (r: { json?: string }) => JSON.parse(r.json!).data.character_book, names = (b: any) => b.entries.map((e: any) => e.comment).sort();
+  const full = exportBot(u, file, true), without = exportBot(u, file, true, false, own);
+  assert.deepEqual(names(book(without)), names(book(full)).filter((n: string) => n !== "Odile Marsh"));
+  assert.ok(names(book(without)).includes("Pipe"));
+  assert.equal(without.count, full.count - 1);
+  assert.deepEqual([book(full).name, book(without).name], ["Saltmere", "Saltmere for Odile Marsh"]);
+  assert.ok(existsSync(u.file(own)));
+  assert.ok(!existsSync(join(u.root, "dist", "sillytavern"))); // the copy of the whole world is not replaced
 });

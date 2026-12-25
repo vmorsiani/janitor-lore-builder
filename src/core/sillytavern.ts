@@ -69,9 +69,9 @@ function lostFrom(card: Card): string[] {
   ];
 }
 
-/** Unlike the one to JanitorAI, this export changes nothing in the ids nor in what the next import compares with. */
-export function buildSillyTavern(universe: Universe, chain = false): SillyTavernResult {
-  const cards = universe.loadAll(), config = universe.config(), exported = ordered(cards);
+/** The World Info, without writing it. `leftOut` is the path of a card that does not get its entry. */
+function worldInfo(universe: Universe, chain: boolean, leftOut?: string): SillyTavernResult {
+  const cards = universe.loadAll(), config = universe.config(), exported = ordered(cards).filter((c) => c.rel !== leftOut);
   const entries = exported.map((c, i) => toJson(c, i + 1, cards));
   const byOrder = entries.map((_, i) => i)
     .sort((a, b) => Number(entries[a]!.insertion_order) - Number(entries[b]!.insertion_order));
@@ -85,9 +85,16 @@ export function buildSillyTavern(universe: Universe, chain = false): SillyTavern
     pronouns: exported.flatMap((c, i) => pronounsIn(c.name, String(entries[i]!.content))),
   };
   if (result.errors.length) return result;
-  if (!entries.length) throw new LoreError("No card has a text: nothing to export.");
   const world = Object.fromEntries(entries.map((e, i) => [i, toWorldInfo(e, i, byOrder.indexOf(i) + 1, chain)]));
   result.json = JSON.stringify({ entries: world }, null, 2) + "\n";
+  return result;
+}
+
+/** Unlike the one to JanitorAI, this export changes nothing in the ids nor in what the next import compares with. */
+export function buildSillyTavern(universe: Universe, chain = false): SillyTavernResult {
+  const result = worldInfo(universe, chain);
+  if (!result.json) return result;
+  if (!result.count) throw new LoreError("No card has a text: nothing to export.");
   writeAtomic(result.out, result.json);
   return result;
 }
@@ -117,11 +124,14 @@ function toBookEntry(e: Meta): Meta {
   };
 }
 
-/** A character file (chara_card_v2) for SillyTavern, with the lorebook inside if asked. */
-export function exportBot(universe: Universe, file: string, withLorebook: boolean, chain = false): BotExport {
+/**
+ * A character file (chara_card_v2) for SillyTavern, with the lorebook inside if asked. `ownCard` is the path of the card
+ * about the same character: its entry is left out, since it would repeat the description. What is inside it stays.
+ */
+export function exportBot(universe: Universe, file: string, withLorebook: boolean, chain = false, ownCard?: string): BotExport {
   const bot = listBots(universe).bots.find((b) => b.file === file);
   if (!bot) throw new LoreError(`${file} is no longer there, or cannot be read.`);
-  const lorebook = withLorebook ? buildSillyTavern(universe, chain) : undefined;
+  const lorebook = withLorebook ? worldInfo(universe, chain, ownCard) : undefined;
   const result: BotExport = {
     fileName: `${folderName(bot.name) || "bot"}.json`, count: lorebook?.count ?? 0, disabled: lorebook?.disabled ?? 0,
     tokens: lorebook?.tokens ?? 0, errors: lorebook?.errors ?? [], notKept: lorebook?.notKept ?? [],
@@ -135,6 +145,8 @@ export function exportBot(universe: Universe, file: string, withLorebook: boolea
   const text = (key: string) => String(bot.fields[key] ?? "");
   const main = { name: bot.name, ...Object.fromEntries(["description", "personality", "scenario", "first_mes", "mes_example"].map((k) => [k, text(k)])) };
   const entries = lorebook && Object.values(JSON.parse(lorebook.json!).entries as Record<string, Meta>);
+  // SillyTavern replaces the world of the same name: without a card, it must not take the place of the whole one.
+  const world = universe.config().name, bookName = ownCard === undefined ? world : `${world} for ${bot.name}`;
   const character = {
     ...main, // the first version of the format, read by other tools
     spec: "chara_card_v2", spec_version: "2.0",
@@ -142,7 +154,7 @@ export function exportBot(universe: Universe, file: string, withLorebook: boolea
       ...main,
       creator_notes: text("creator_notes"), system_prompt: text("system_prompt"), post_history_instructions: text("post_history_instructions"),
       alternate_greetings: bot.fields[GREETINGS] ?? [], tags: [], creator: "", character_version: "", extensions: {},
-      ...(entries && { character_book: { name: universe.config().name, extensions: {}, entries: entries.map(toBookEntry) } }),
+      ...(entries?.length && { character_book: { name: bookName, extensions: {}, entries: entries.map(toBookEntry) } }),
     },
   };
   const json = JSON.stringify(character, null, 2) + "\n", image = bot.image && readFileSync(imagePath(universe, file));
