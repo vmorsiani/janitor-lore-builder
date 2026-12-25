@@ -17,7 +17,7 @@ const HELP = `lore - manage a JanitorAI lorebook as files
   lore start  [<world>] [--port 4545] [--no-open]   open the editor in the browser
   lore check  <world>                               consistency checks
   lore build  <world> [--accept-ids]                cards -> dist/lorebook.json
-  lore build  <world> --for sillytavern [--chain]   cards -> dist/sillytavern/<name>.json
+  lore build  <world> --for sillytavern [--chain]   cards -> dist/sillytavern/
   lore sim    <world> "a message" | -f txt          which entries trigger?
   lore import <world> export.json [--accept-ids] [--keep local|online] [--skip-trashed]
 

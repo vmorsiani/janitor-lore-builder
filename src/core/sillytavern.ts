@@ -8,7 +8,7 @@ import { listBots } from "./bots.js";
 import { type Card, DEFAULTS, LoreError, type Meta, sameValue, tokens } from "./card.js";
 import { isOn, ordered, toJson } from "./export.js";
 import { lint, type Problem } from "./lint.js";
-import { folderName } from "./names.js";
+import { folderName, sillyTavernFile } from "./names.js";
 import { type Universe, writeAtomic } from "./universe.js";
 
 export interface SillyTavernResult {
@@ -64,7 +64,7 @@ export function buildSillyTavern(universe: Universe, chain = false): SillyTavern
   const entries = exported.map((c, i) => toJson(c, i + 1, cards));
   const byOrder = entries.map((_, i) => i)
     .sort((a, b) => Number(entries[a]!.insertion_order) - Number(entries[b]!.insertion_order));
-  const fileName = `${folderName(config.name) || "world"}.json`;
+  const fileName = sillyTavernFile(config.name);
   const result: SillyTavernResult = {
     fileName, out: join(universe.root, "dist", "sillytavern", fileName),
     count: entries.length, disabled: exported.filter((c) => !isOn(c, cards)).length,

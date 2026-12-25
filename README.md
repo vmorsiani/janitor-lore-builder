@@ -72,7 +72,7 @@ Files may change on disk while the editor is open: the page follows, and asks wh
 **Export to** offers two targets, each with **Copy to clipboard** and **Download**:
 
 - **JanitorAI**: the JSON to paste in its `<>` view.
-- **SillyTavern**: a World Info file, to import from its World Info panel, which only takes a file. Activation scripts and placement have no equivalent there, and the editor lists the cards concerned. An option lets the text of a card trigger other cards: a card with a list can then bring everything in it. This export is one-way: importing from SillyTavern is not supported.
+- **SillyTavern**: a World Info file, to import from its World Info panel, which only takes a file. Take the one whose name ends with `SillyTavern`: with the JSON of JanitorAI, SillyTavern reports no error but shows an empty world. Activation scripts and placement have no equivalent there, and the editor lists the cards concerned. An option lets the text of a card trigger other cards: a card with a list can then bring everything in it. This export is one-way: importing from SillyTavern is not supported.
 
 ### Bots
 
@@ -98,7 +98,7 @@ Bots are included in the backups, and a removed one goes to the trash can.
         _drafts/*.md                        exported as disabled
       bots/*.yaml                           the bots, one file each
       dist/lorebook.json                    the generated export for JanitorAI
-      dist/sillytavern/<name>.json          the one for SillyTavern
+      dist/sillytavern/*.json               the one for SillyTavern
       dist/ids.json                         the known ids
       dist/sync.json                        what was exchanged with JanitorAI, to merge online edits
       .backup/<date and time>/              the backups

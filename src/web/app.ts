@@ -8,7 +8,7 @@ import type { InsideTo, Moved, NewCard, Placed } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
 import type { BotExport, SillyTavernResult } from "../core/sillytavern.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
-import { folderName } from "../core/names.js";
+import { folderName, janitorFile, sillyTavernFile } from "../core/names.js";
 import { CHARACTERS, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag } from "../core/sections.js";
 import type { Trashed } from "../core/trash.js";
 import { ancestorsOf, DRAFTS, folderOf, INBOX, insideOf, isCardPath, isInside, parentOf, placeOf, topOf, WORLD_CARD } from "../core/tree.js";
@@ -1182,7 +1182,10 @@ async function exportToSillyTavern(): Promise<void> {
   if (drafts.size) return saveFirst();
   const { chain, content } = chainOption();
   const how = await choose("Export to SillyTavern", [DOWNLOAD, COPY],
-    h("p", {}, "In SillyTavern, open World Info (the book icon), click Import and choose the downloaded file. The world gets the name of the file. There is no place to paste a copy there: it needs a file."),
+    h("ol", {},
+      h("li", {}, "In SillyTavern, click the book icon at the top, Worlds/Lorebooks. Not the characters panel, which is for bots."),
+      h("li", {}, "Click Import World Info and choose ", h("strong", {}, sillyTavernFile(state.name)), ". It needs this file: a copy cannot be pasted there."),
+      h("li", {}, "Add the world to Active World(s) for all chats, or link it to a character.")),
     ...content);
   if (!how) return;
   const result = await api<SillyTavernResult>("build/sillytavern", { chain: chain.checked });
@@ -1195,7 +1198,7 @@ async function exportToSillyTavern(): Promise<void> {
 async function exportToJanitor(): Promise<void> {
   if (drafts.size) return saveFirst();
   const how = await choose("Export to JanitorAI", [COPY, DOWNLOAD],
-    h("p", {}, "In JanitorAI, open the lorebook, switch to its <> view and paste the JSON over what is there. Then save."));
+    h("p", {}, "In JanitorAI, open the lorebook, switch to its <> view and paste the JSON over what is there. Then save. This format is not for SillyTavern, which would show an empty world."));
   if (how) await buildForJanitor(how);
 }
 
@@ -1209,7 +1212,7 @@ async function buildForJanitor(how: Delivery, acceptIds = false): Promise<void> 
       messageList(result.idErrors.map((p) => (p.path ? `${p.path}: ${p.message}` : p.message))));
     if (accepted) await buildForJanitor(how, true);
   } else if (result.json) {
-    if (!await deliver(how, `${folderName(state.name) || "world"} - JanitorAI.json`, result.json)) return;
+    if (!await deliver(how, janitorFile(state.name), result.json)) return;
     const waiting = result.withoutId.length
       ? ` ${result.withoutId.length} without an id: once this is saved on JanitorAI, copy its JSON from there and import it here.` : "";
     toast(`${result.count} entries ${DONE[how]}${result.disabled ? `, ${result.disabled} of them disabled` : ""} (~${result.tokens} tokens).${waiting}`);
