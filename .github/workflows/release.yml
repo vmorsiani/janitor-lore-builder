@@ -1,4 +1,5 @@
 # Pushing a version tag builds the zips, tries each one on its system, then publishes a release.
+# If GitHub has no Mac available, it publishes anyway and says so in the notes. A test that fails stops it.
 # Started by hand from the Actions tab, it does the same without publishing.
 name: Release
 
@@ -74,12 +75,26 @@ jobs:
           test -f ~/"world-builder/Saltmere demo/world/locations/harbor.md"
 
   publish:
-    if: github.ref_type == 'tag'
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.package.result == 'success' }}
     needs: [package, try]
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
+      - name: Accept only a Mac test that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+        run: |
+          gh api "$JOBS" > jobs.json
+          jq -r '.jobs[] | select(.name | startswith("try ")) | "\(.name): \(.conclusion)"' jobs.json
+          jq -e '[.jobs[] | select(.name | startswith("try "))] | length == 3 and all(.[];
+            .conclusion == "success" or ((.name | contains("macos")) and .runner_id == 0 and (.steps | length) == 0))' jobs.json
+          touch notes.md
+          if jq -e 'any(.jobs[]; (.name | startswith("try ")) and .conclusion != "success")' jobs.json; then
+            echo "**Mac:** this version was not tried on a Mac, because GitHub had none available. If it does not start on yours, please open an issue, and use the previous version meanwhile." > notes.md
+          fi
       - uses: actions/download-artifact@v8
         with:
           name: zips
@@ -87,4 +102,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" *.zip --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" *.zip --verify-tag --generate-notes --notes-file notes.md
