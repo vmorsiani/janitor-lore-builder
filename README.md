@@ -76,6 +76,8 @@ Files may change on disk while the editor is open: the page follows, and asks wh
 - **JanitorAI**: the JSON to paste in its `<>` view.
 - **SillyTavern**: a World Info file, to import from its World Info panel, which only takes a file. Take the one whose name ends with `SillyTavern`: with the JSON of JanitorAI, SillyTavern reports no error but shows an empty world. Activation scripts and placement have no equivalent there, and the editor lists the cards concerned. An option lets the text of a card trigger other cards: a card with a list can then bring everything in it. This export is one-way: importing from SillyTavern is not supported.
 
+`{{char}}` and `{{user}}` are the same on both sides. The pronouns of JanitorAI, `{{sub}}`, `{{obj}}`, `{{poss}}`, `{{poss_p}}` and `{{ref}}`, are not: after an export, for a world as for a bot, the editor lists where they are. Replace them with words, or use the [SillyTavern-Pronouns](https://github.com/SillyTavern/SillyTavern-Pronouns) extension with its JanitorAI compatibility macros. It needs SillyTavern 1.17 or later, with the Experimental Macro Engine turned on.
+
 ### Bots
 
 The **Bots** tab, above the filter, holds the characters you chat with. A bot is not part of the lorebook: the model gets it with every message, while a card only comes with its keys. A world can have any number of them, or none.

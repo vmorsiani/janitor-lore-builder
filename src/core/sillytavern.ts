@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { GREETINGS } from "./bot-fields.js";
+import { BOT_FIELDS, GREETINGS } from "./bot-fields.js";
 import { imagePath, listBots } from "./bots.js";
 import { type Card, DEFAULTS, LoreError, type Meta, sameValue, tokens } from "./card.js";
 import { isOn, ordered, toJson } from "./export.js";
@@ -26,6 +26,15 @@ export interface SillyTavernResult {
   errors: Problem[];
   /** What SillyTavern has no equivalent for. */
   notKept: { path: string; message: string }[];
+  /** The cards and the bot that use the pronouns of JanitorAI, which SillyTavern sends as they are without an extension. */
+  pronouns: { name: string; macros: string[] }[];
+}
+
+const PRONOUNS = /\{\{\s*(?:sub|obj|poss|poss_p|ref)\s*\}\}/gi;
+
+function pronounsIn(name: string, text: string): SillyTavernResult["pronouns"] {
+  const macros = [...new Set(text.match(PRONOUNS)?.map((m) => m.replace(/\s/g, "").toLowerCase()))];
+  return macros.length ? [{ name, macros }] : [];
 }
 
 /** `order` is the place in the prompt: the highest is the closest to the end, as `insertion_order` on JanitorAI. */
@@ -73,6 +82,7 @@ export function buildSillyTavern(universe: Universe, chain = false): SillyTavern
     tokens: entries.reduce((sum, e) => sum + tokens(e.content as string), 0),
     errors: lint(cards, config).filter((p) => p.level === "error"),
     notKept: exported.flatMap((c) => lostFrom(c).map((message) => ({ path: c.rel, message }))),
+    pronouns: exported.flatMap((c, i) => pronounsIn(c.name, String(entries[i]!.content))),
   };
   if (result.errors.length) return result;
   if (!entries.length) throw new LoreError("No card has a text: nothing to export.");
@@ -115,6 +125,11 @@ export function exportBot(universe: Universe, file: string, withLorebook: boolea
   const result: BotExport = {
     fileName: `${folderName(bot.name) || "bot"}.json`, count: lorebook?.count ?? 0, disabled: lorebook?.disabled ?? 0,
     tokens: lorebook?.tokens ?? 0, errors: lorebook?.errors ?? [], notKept: lorebook?.notKept ?? [],
+    pronouns: [
+      // Not the notes of the creator, which the model does not get.
+      ...pronounsIn(`${bot.name} (bot)`, [...BOT_FIELDS.filter((f) => f.key !== "creator_notes").map((f) => bot.fields[f.key] ?? ""), ...((bot.fields[GREETINGS] as string[] | null | undefined) ?? [])].join("\n")),
+      ...(lorebook?.pronouns ?? []),
+    ],
   };
   if (lorebook && !lorebook.json) return result;
   const text = (key: string) => String(bot.fields[key] ?? "");

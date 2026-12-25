@@ -96,6 +96,11 @@ function main(): number {
         if (!r.json) { printErrors(r.errors.map(showProblem)); return 1; }
         console.log(`${r.count} entries -> ${r.out} (~${r.tokens} tokens in total)`);
         for (const n of r.notKept) console.log(`not kept: ${n.path}: ${n.message}`);
+        for (const p of r.pronouns) console.log(`JanitorAI pronouns: ${p.name}: ${p.macros.join(", ")}`);
+        if (r.pronouns.length) {
+          console.log("SillyTavern only replaces them with the extension https://github.com/SillyTavern/SillyTavern-Pronouns,"
+            + " its JanitorAI compatibility macros and SillyTavern's Experimental Macro Engine turned on.");
+        }
         return 0;
       }
       const r = build(universe, acceptIds);

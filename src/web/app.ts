@@ -970,12 +970,19 @@ const chainOption = () => {
   ] };
 };
 
-async function showNotKept(result: { notKept: SillyTavernResult["notKept"] }) {
-  if (result.notKept.length) {
-    await ask("Exported, except a few settings", "OK",
-      h("p", {}, "SillyTavern has no equivalent for these:"),
-      messageList(result.notKept.map((n) => `${n.path}: ${n.message}`)));
-  }
+const PRONOUNS_EXTENSION = "https://github.com/SillyTavern/SillyTavern-Pronouns";
+
+/** What to know after an export to SillyTavern, if anything. */
+async function showNotes({ notKept, pronouns }: Pick<SillyTavernResult, "notKept" | "pronouns">) {
+  if (!notKept.length && !pronouns.length) return;
+  await ask("Exported, with something to know", "OK",
+    notKept.length > 0 && h("p", {}, "SillyTavern has no equivalent for these settings:"),
+    notKept.length > 0 && messageList(notKept.map((n) => `${n.path}: ${n.message}`)),
+    pronouns.length > 0 && h("p", {}, "These use the pronouns of JanitorAI, which SillyTavern does not replace by itself:"),
+    pronouns.length > 0 && messageList(pronouns.map((p) => `${p.name}: ${p.macros.join(", ")}`)),
+    pronouns.length > 0 && h("p", {}, "Either write the words instead, such as “she” or “her”, or install the ",
+      h("a", { href: PRONOUNS_EXTENSION, target: "_blank", rel: "noopener" }, "SillyTavern-Pronouns"),
+      " extension and turn on “JanitorAI: compatibility macros” in its settings. It needs SillyTavern 1.17 or later, with its Experimental Macro Engine turned on."));
 }
 
 async function exportBot(bot: Bot) {
@@ -996,7 +1003,7 @@ async function exportBot(bot: Bot) {
   if (how === "download" && result.png) downloadFile(result.png.fileName, Uint8Array.from(atob(result.png.data), (c) => c.charCodeAt(0)), "image/png");
   else if (!await deliver(how, result.fileName, result.json)) return;
   toast(`${botName(bot)} ${DONE[how]}${lorebook.checked ? `, with ${result.count} lorebook entries` : ""}.`);
-  await showNotKept(result);
+  await showNotes(result);
 }
 
 const imageUrl = (bot: Bot) => `/api/bot/image?${new URLSearchParams({ world: state.root, file: bot.file, version: bot.image ?? "" })}`;
@@ -1280,7 +1287,7 @@ async function exportToSillyTavern(): Promise<void> {
   if (!result.json) return notExported(result.errors);
   if (!await deliver(how, result.fileName, result.json)) return;
   toast(`${result.count} entries ${DONE[how]}${result.disabled ? `, ${result.disabled} of them disabled` : ""} (~${result.tokens} tokens).`);
-  await showNotKept(result);
+  await showNotes(result);
 }
 
 async function exportToJanitor(): Promise<void> {

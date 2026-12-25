@@ -9,7 +9,7 @@ import { createBot, imagePath, listBots, removeBot, restoreBot, saveBot, setBotI
 import { ConflictError } from "../core/edit.js";
 import { build } from "../core/export.js";
 import { cleanPng, withCharacter } from "../core/png.js";
-import { exportBot } from "../core/sillytavern.js";
+import { buildSillyTavern, exportBot } from "../core/sillytavern.js";
 import { listTrash } from "../core/trash.js";
 import { Universe } from "../core/universe.js";
 
@@ -104,4 +104,18 @@ test("the image of a bot follows it to the trash can and back, and is in the bac
   assert.ok(bot(file).image);
   setBotImage(u, file, null);
   assert.equal(bot(file).image, undefined);
+});
+
+test("the pronouns of JanitorAI are reported, and the text is exported as it is", () => {
+  const file = "odile-marsh.yaml", harbor = u.file("locations/harbor.md");
+  assert.deepEqual(exportBot(u, file, true).pronouns, []); // it has {{char}} and {{user}}
+  const { fields } = bot(file), scenario = "{{user}} drops {{poss}} bag. {{Sub}} waits, {{ poss }} hat on.";
+  saveBot(u, file, bot(file).hash, { ...fields, scenario, creator_notes: "{{ref}}" });
+  writeFileSync(harbor, readFileSync(harbor, "utf8").replace("Locals", "{{obj}} Locals"));
+  const mine = { name: "Odile Marsh (bot)", macros: ["{{poss}}", "{{sub}}"] }, card = { name: "Harbor", macros: ["{{obj}}"] };
+  const r = exportBot(u, file, true);
+  assert.deepEqual(r.pronouns, [mine, card]);
+  assert.equal(JSON.parse(r.json!).data.scenario, scenario);
+  assert.deepEqual(exportBot(u, file, false).pronouns, [mine]);
+  assert.deepEqual(buildSillyTavern(u).pronouns, [card]);
 });
