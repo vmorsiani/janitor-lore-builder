@@ -134,3 +134,12 @@ test("a bot can be exported without its own card, which stays in the world", () 
   assert.ok(existsSync(u.file(own)));
   assert.ok(!existsSync(join(u.root, "dist", "sillytavern"))); // the copy of the whole world is not replaced
 });
+
+test("the character's note is exported where SillyTavern reads it", () => {
+  const file = "odile-marsh.yaml", extensions = () => JSON.parse(exportBot(u, file, false).json!).data.extensions;
+  assert.deepEqual(extensions(), {});
+  saveBot(u, file, bot(file).hash, { ...bot(file).fields, character_note: "Slow pace. {{char}} waits for {{obj}}." });
+  assert.deepEqual(extensions(), { depth_prompt: { prompt: "Slow pace. {{char}} waits for {{obj}}.", depth: 4, role: "system" } });
+  assert.deepEqual(exportBot(u, file, false).pronouns, [{ name: "Odile Marsh (bot)", macros: ["{{obj}}"] }]);
+  assert.match(readFileSync(join(u.bots, file), "utf8"), /^character_note: /m);
+});

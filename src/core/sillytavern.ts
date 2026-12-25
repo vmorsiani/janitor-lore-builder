@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOT_FIELDS, GREETINGS } from "./bot-fields.js";
+import { BOT_FIELDS, GREETINGS, NOTE } from "./bot-fields.js";
 import { imagePath, listBots } from "./bots.js";
 import { type Card, DEFAULTS, LoreError, type Meta, sameValue, tokens } from "./card.js";
 import { isOn, ordered, toJson } from "./export.js";
@@ -153,7 +153,9 @@ export function exportBot(universe: Universe, file: string, withLorebook: boolea
     data: {
       ...main,
       creator_notes: text("creator_notes"), system_prompt: text("system_prompt"), post_history_instructions: text("post_history_instructions"),
-      alternate_greetings: bot.fields[GREETINGS] ?? [], tags: [], creator: "", character_version: "", extensions: {},
+      alternate_greetings: bot.fields[GREETINGS] ?? [], tags: [], creator: "", character_version: "",
+      // 4 messages before the end, as the system: the defaults of SillyTavern.
+      extensions: text(NOTE).trim() ? { depth_prompt: { prompt: text(NOTE), depth: 4, role: "system" } } : {},
       ...(entries?.length && { character_book: { name: bookName, extensions: {}, entries: entries.map(toBookEntry) } }),
     },
   };

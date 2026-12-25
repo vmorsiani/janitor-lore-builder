@@ -1136,7 +1136,7 @@ function renderBotEditor() {
     if (!now) return;
     for (const update of counters) update();
     const always = ["name", ...BOT_FIELDS.filter((f) => f.always).map((f) => f.key)].reduce((sum, key) => sum + tokensOf(botText(now, key)), 0);
-    total.textContent = `~${always} tokens sent with every message: the name, description, personality and scenario. The first message and the examples are part of the chat, and leave it when it gets long.`;
+    total.textContent = `~${always} tokens sent with every message: the name, description, personality, scenario and note. The first message and the examples are part of the chat, and leave it when it gets long.`;
   };
   showBotTokens();
   renderActions();
