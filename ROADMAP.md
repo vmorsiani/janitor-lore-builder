@@ -13,7 +13,6 @@
 
 ## Next
 - Import from SillyTavern, if the export proves useful.
-- Choose the final name (ideas: `loretree`, `lorekeeper`, `lorebook-studio`).
 - Publish to npm, so that `npx` works without cloning.
 
 ## Later

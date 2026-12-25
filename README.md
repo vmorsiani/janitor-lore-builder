@@ -20,11 +20,11 @@ Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown car
 
 ## Download
 
-No installation needed: get the zip for your system from the [latest release](https://github.com/vmorsiani/janitor-lore-builder/releases/latest), extract it, and follow `START-HERE.txt`. In short: double-click `start.bat` (Windows) or `start.command` (Mac), and the editor opens in your browser.
+No installation needed: get the zip for your system from the [latest release](https://github.com/vmorsiani/lore-builder/releases/latest), extract it, and follow `START-HERE.txt`. In short: double-click `start.bat` (Windows) or `start.command` (Mac), and the editor opens in your browser.
 
 Windows and macOS warn about it the first time, because the zips are not signed. `START-HERE.txt` explains what to click. Your worlds are kept in their own folders, so updating the tool does not touch them.
 
-Found a bug? [Open an issue](https://github.com/vmorsiani/janitor-lore-builder/issues) with the version, which is at the top right of the page and in the small window that starts the tool.
+Found a bug? [Open an issue](https://github.com/vmorsiani/lore-builder/issues) with the version, which is at the top right of the page and in the small window that starts the tool.
 
 ## Quick start for developers
 
