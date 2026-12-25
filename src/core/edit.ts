@@ -175,7 +175,7 @@ export function moveCard(universe: Universe, rel: string, expected: string, to: 
   return { path: target, moved };
 }
 
-const trashStamp = () => new Date().toISOString().replace(/[:.]/g, "-");
+export const trashStamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 
 /** What happens to the cards inside a removed one: they go to the trash can too, or to the inbox (for a draft, the drafts). */
 export type InsideTo = "trash" | "inbox";

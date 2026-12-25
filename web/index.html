@@ -21,11 +21,16 @@
   <section id="home" aria-label="Start" hidden></section>
   <main hidden>
     <nav aria-label="Cards">
-      <div class="nav-tools">
+      <div class="tabs" role="tablist">
+        <button id="tab-world" role="tab">World</button>
+        <button id="tab-bots" role="tab">Bots</button>
+      </div>
+      <div class="nav-tools" id="nav-tools">
         <input type="search" id="filter" placeholder="Filter cards or keys" aria-label="Filter cards or keys">
         <button id="fold" class="icon"></button>
       </div>
       <div id="tree"></div>
+      <div id="bots" hidden></div>
       <button id="trash"></button>
     </nav>
     <section id="editor" aria-label="Card"></section>

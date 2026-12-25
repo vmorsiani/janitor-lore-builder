@@ -5,10 +5,11 @@ import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CardView, type Home, type Preview, type PreviewRequest, type State, WORLD_HEADER } from "./api.js";
 import { backUp, listBackups, restoreBackup } from "./core/backup.js";
+import { botFiles, createBot, listBots, removeBot, restoreBot, saveBot } from "./core/bots.js";
 import { type Card, LoreError, parseCard, tokens } from "./core/card.js";
 import { addMissingLists, addSection, applyEdit, ConflictError, createCard, createMissingCard, createWorldCard, moveCard, removeCard, removeSection, saveCard, sections } from "./core/edit.js";
 import { build, ordered, render } from "./core/export.js";
-import { buildSillyTavern } from "./core/sillytavern.js";
+import { buildSillyTavern, exportBot } from "./core/sillytavern.js";
 import { idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
 import { lint } from "./core/lint.js";
@@ -28,6 +29,7 @@ const STATIC: Record<string, [file: string, type: string]> = {
   "/core/diff.js": [join(LIB, "core", "diff.js"), "text/javascript"],
   "/core/sections.js": [join(LIB, "core", "sections.js"), "text/javascript"],
   "/core/tree.js": [join(LIB, "core", "tree.js"), "text/javascript"],
+  "/core/bot-fields.js": [join(LIB, "core", "bot-fields.js"), "text/javascript"],
   "/core/names.js": [join(LIB, "core", "names.js"), "text/javascript"],
 };
 const { version } = JSON.parse(readFileSync(join(LIB, "..", "package.json"), "utf8")) as { version: string };
@@ -46,8 +48,9 @@ function state(universe: Universe): State {
       invalid.push({ path, message: e.message });
     }
   }
+  const { bots, invalid: invalidBots } = listBots(universe);
   const { name, maxTokens, genericKeys } = universe.config();
-  return { name, root: universe.root, maxTokens, genericKeys: [...genericKeys], cards, invalid, sections: sections(universe), trash: listTrash(universe) };
+  return { name, root: universe.root, maxTokens, genericKeys: [...genericKeys], cards, invalid, sections: sections(universe), trash: listTrash(universe), bots, invalidBots };
 }
 
 /** Checks and simulation, as if the open card's draft were saved. */
@@ -72,7 +75,8 @@ function preview(universe: Universe, { text, path, edit }: PreviewRequest): Prev
 
 /** Changes whenever a file the page depends on is added, removed or modified. */
 function signature(universe: Universe): string {
-  const files = [...universe.paths().map((p) => universe.file(p)), universe.settings, universe.ids, universe.out, universe.trash, universe.world];
+  const files = [...universe.paths().map((p) => universe.file(p)), universe.settings, universe.ids, universe.out, universe.trash, universe.world,
+    ...botFiles(universe).map((f) => join(universe.bots, f)), universe.bots];
   return files.map((f) => {
     const s = statSync(f, { throwIfNoEntry: false });
     return s ? `${f}:${s.mtimeMs}:${s.size}` : f;
@@ -143,6 +147,11 @@ export function createLoreServer(recent = new RecentWorlds()) {
     "/api/build": (u, b) => build(u, b.acceptIds === true),
     "/api/build/sillytavern": (u, b) => buildSillyTavern(u, b.chain === true),
     "/api/import": (u, b) => importJson(u, b.data, { acceptIds: b.acceptIds === true, keep: b.keep, skipTrashed: b.skipTrashed === true }),
+    "/api/bot/create": (u, b) => ({ file: createBot(u, b.name, b.card) }),
+    "/api/bot/save": (u, b) => ({ hash: saveBot(u, b.file, b.hash, b.fields) }),
+    "/api/bot/remove": (u, b) => { removeBot(u, b.file, b.hash); return {}; },
+    "/api/bot/restore": (u, b) => ({ file: restoreBot(u, b.file) }),
+    "/api/bot/export": (u, b) => exportBot(u, b.file, b.withLorebook === true, b.chain === true),
     "/api/backup": (u) => ({ folder: backUp(u) }),
     "/api/backups": (u) => listBackups(u),
     "/api/backup/restore": (u, b) => ({ folder: restoreBackup(u, b.name) }),

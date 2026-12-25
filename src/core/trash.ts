@@ -1,6 +1,7 @@
 /** The trash can: .trash/, next to world/ and thus never exported. Files are in <time of removal>/<path in world/>. */
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { parseBot } from "./bots.js";
 import { Card, compare, LoreError, parseCard, sameValue } from "./card.js";
 import { addMissingLists, freePath, moveFile, withTags } from "./edit.js";
 import { DRAFTS, INBOX, insideOf, isInside, parentOf, topOf, WORLD_CARD } from "./tree.js";
@@ -15,8 +16,8 @@ export interface Trashed {
   id?: string;
   /** In milliseconds. */
   removedAt: number;
-  /** "text": a version of a text that was not kept during an import. It cannot be restored as a card. */
-  kind: "card" | "text";
+  /** "text": a version of a text that was not kept during an import. It cannot be restored as a card. "bot": see restoreBot. */
+  kind: "card" | "text" | "bot";
   /** How many of the other items were inside it, and removed with it. */
   inside: number;
 }
@@ -32,11 +33,16 @@ export function listTrash(universe: Universe): Trashed[] {
   const items = readdirSync(universe.trash, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
     .map((f) => join(f.parentPath, f.name).slice(universe.trash.length + 1).replaceAll("\\", "/"))
     .flatMap((file): Omit<Trashed, "inside">[] => {
-      const m = /^(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d)-(\d{3}Z)\/(.+\.(md|txt))$/.exec(file);
+      const m = /^(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d)-(\d{3}Z)\/(.+\.(md|txt|yaml))$/.exec(file);
       if (!m) return [];
       const path = m[5]!, item = { file, path, removedAt: Date.parse(`${m[1]}:${m[2]}:${m[3]}.${m[4]}`) };
-      const fallback = path.split("/").at(-1)!.replace(/\.(md|txt)$/, "");
+      const fallback = path.split("/").at(-1)!.replace(/\.(md|txt|yaml)$/, "");
       if (m[6] === "txt") return [{ ...item, name: fallback, kind: "text" }];
+      if (m[6] === "yaml") {
+        let name = fallback;
+        try { name = parseBot(path, readFileSync(join(universe.trash, file), "utf8")).name; } catch { /* unreadable */ }
+        return [{ ...item, name, kind: "bot" }];
+      }
       try {
         const card = parseCard(path, readFileSync(join(universe.trash, file), "utf8"));
         return [{ ...item, name: card.name, id: card.id, kind: "card" }];

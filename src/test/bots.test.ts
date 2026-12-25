@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { backUp, listBackups, restoreBackup } from "../core/backup.js";
+import { createBot, listBots, removeBot, restoreBot, saveBot } from "../core/bots.js";
+import { ConflictError } from "../core/edit.js";
+import { build } from "../core/export.js";
+import { exportBot } from "../core/sillytavern.js";
+import { listTrash } from "../core/trash.js";
+import { Universe } from "../core/universe.js";
+
+let dir: string, u: Universe;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "lore-bots-"));
+  cpSync(fileURLToPath(new URL("../../demo", import.meta.url)), dir, { recursive: true });
+  u = new Universe(dir);
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+const bot = (file: string) => listBots(u).bots.find((b) => b.file === file)!;
+
+test("a bot keeps any text exactly, and the fields and comments added by hand", () => {
+  const file = createBot(u, "Wren Ashby"), path = join(u.bots, file);
+  writeFileSync(path, `# mine\n${readFileSync(path, "utf8")}custom: [1, 2]\n`);
+  const texts = { description: "  Two spaces\n\n\ttab: \"quotes\" # not a comment\n- {{char}}\n\n", first_mes: "*waves*\n---\n<START> é 🙂", mes_example: "yes", alternate_greetings: ["", "one\ntwo "] };
+  saveBot(u, file, bot(file).hash, texts);
+  assert.deepEqual(bot(file).fields, { name: "Wren Ashby", custom: [1, 2], ...texts });
+  assert.match(readFileSync(path, "utf8"), /^# mine\n/);
+  const stale = bot(file).hash;
+  saveBot(u, file, stale, { description: "", alternate_greetings: [] });
+  assert.deepEqual(Object.keys(bot(file).fields), ["name", "custom", "first_mes", "mes_example"]);
+  assert.throws(() => saveBot(u, file, stale, { scenario: "x" }), ConflictError);
+  assert.throws(() => saveBot(u, "../world.yaml", "", {}), /invalid bot file/);
+});
+
+test("bots are not in the lorebook, and an unreadable one does not hide the others", () => {
+  const before = build(u).json;
+  createBot(u, "Wren Ashby");
+  writeFileSync(join(u.bots, "broken.yaml"), "name: [");
+  assert.equal(build(u).json, before);
+  assert.deepEqual(listBots(u).bots.map((b) => b.name), ["Odile Marsh", "Wren Ashby"]);
+  assert.deepEqual(listBots(u).invalid.map((i) => i.file), ["broken.yaml"]);
+});
+
+test("a bot made from a card starts with its text, lists included", () => {
+  const file = createBot(u, "Ferry Guild", "factions/ferry-guild.md");
+  assert.match(String(bot(file).fields.description), /Characters:\n- Ines Corran/);
+  assert.equal(createBot(u, "Ferry Guild"), "ferry-guild-2.yaml");
+});
+
+test("a removed bot can be restored, and backups contain the bots", () => {
+  const file = "odile-marsh.yaml", text = readFileSync(join(u.bots, file), "utf8");
+  backUp(u);
+  removeBot(u, file, bot(file).hash);
+  const [item] = listTrash(u);
+  assert.deepEqual([item!.kind, item!.name], ["bot", "Odile Marsh"]);
+  assert.equal(restoreBot(u, item!.file), file);
+  assert.equal(readFileSync(join(u.bots, file), "utf8"), text);
+  assert.throws(() => restoreBot(u, "../bots/odile-marsh.yaml"), /no longer in the trash/);
+  rmSync(join(u.bots, file));
+  restoreBackup(u, listBackups(u).at(-1)!.name);
+  assert.ok(existsSync(join(u.bots, file)));
+});
+
+test("the SillyTavern character has every field, and the lorebook only when asked", () => {
+  const alone = JSON.parse(exportBot(u, "odile-marsh.yaml", false).json!), full = JSON.parse(exportBot(u, "odile-marsh.yaml", true).json!);
+  assert.equal(alone.spec, "chara_card_v2");
+  assert.equal(alone.data.first_mes, bot("odile-marsh.yaml").fields.first_mes);
+  assert.equal(alone.data.character_book, undefined);
+  assert.equal(full.data.character_book.name, "Saltmere");
+  assert.deepEqual(full.data.character_book.entries.map((e: any) => [e.comment, e.keys, e.content]),
+    JSON.parse(build(u).json!).map((e: any) => [e.name, e.key, e.content]));
+});

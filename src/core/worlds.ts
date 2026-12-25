@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDocument, stringify } from "yaml";
+import { botFiles } from "./bots.js";
 import { LoreError } from "./card.js";
 import { createWorldCard } from "./edit.js";
 import { Universe, writeAtomic } from "./universe.js";
@@ -75,6 +76,7 @@ export function openDemo(folder = defaultFolder()): string {
   if (!original.exists()) throw new LoreError("The demo world is missing from this copy of Lore Builder.");
   rmSync(partial, { recursive: true, force: true });
   cpSync(original.world, join(partial, "world"), { recursive: true });
+  if (existsSync(original.bots)) cpSync(original.bots, join(partial, "bots"), { recursive: true });
   cpSync(original.settings, join(partial, "world.yaml"));
   renameSync(partial, copy.root); // last: an interrupted copy never looks complete
   return copy.root;
@@ -96,7 +98,7 @@ export function saveSettings(universe: Universe, { name, maxTokens, genericKeys 
 
 export function worldInfo(root: string): WorldInfo {
   const universe = new Universe(root);
-  const files = [universe.settings, ...universe.paths().map((p) => universe.file(p))];
+  const files = [universe.settings, ...universe.paths().map((p) => universe.file(p)), ...botFiles(universe).map((f) => join(universe.bots, f))];
   return { root: universe.root, name: universe.name, lastEdited: Math.max(...files.map((f) => statSync(f).mtimeMs)) };
 }
 

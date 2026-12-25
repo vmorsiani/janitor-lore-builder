@@ -62,7 +62,7 @@ test("the first import still asks about a world card that was edited", () => {
 test("the demo opens as a copy, which keeps its changes", () => {
   const root = openDemo(join(dir, "worlds")), u = new Universe(root), card = u.file("locations/harbor.md");
   assert.deepEqual(readdirSync(join(dir, "worlds")), ["Saltmere demo"]);
-  assert.deepEqual(readdirSync(root).sort(), ["world", "world.yaml"]);
+  assert.deepEqual(readdirSync(root).sort(), ["bots", "world", "world.yaml"]);
   assert.equal(u.name, "Saltmere");
   assert.deepEqual(lint(u.loadAll(), u.config()), []);
   writeFileSync(card, "changed");

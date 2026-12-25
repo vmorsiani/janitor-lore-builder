@@ -1,4 +1,5 @@
 /** The JSON exchanged between the server and the web page. */
+import type { Bot } from "./core/bots.js";
 import type { Meta } from "./core/card.js";
 import type { Edit } from "./core/edit.js";
 import type { Problem } from "./core/lint.js";
@@ -40,6 +41,8 @@ export interface State {
   /** The folders of the sections. */
   sections: string[];
   trash: Trashed[];
+  bots: Bot[];
+  invalidBots: { file: string; message: string }[];
   /** When the world was just converted to the current layout: the folder of the copy made before. */
   backup?: string;
 }

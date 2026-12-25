@@ -63,7 +63,8 @@ for (const [system, { node, launcher }] of Object.entries(TARGETS)) {
   cpSync(join(root, "lib"), join(app, "lib"), { recursive: true, filter: (p) => p !== join(root, "lib", "test") });
   cpSync(join(root, "web"), join(app, "web"), { recursive: true });
   cpSync(join(root, "demo", "world"), join(app, "demo", "world"), { recursive: true });
-  copyFileSync(join(root, "demo", "world.yaml"), join(app, "demo", "world.yaml"));
+  cpSync(join(root, "demo", "bots"), join(app, "demo", "bots"), { recursive: true });
+copyFileSync(join(root, "demo", "world.yaml"), join(app, "demo", "world.yaml"));
   for (const f of ["package.json", "LICENSE"]) copyFileSync(join(root, f), join(app, f));
   for (const d of Object.keys(dependencies)) cpSync(join(root, "node_modules", d), join(app, "node_modules", d), { recursive: true });
   await addNode(node, join(app, "runtime"));

@@ -3,6 +3,8 @@
  * (public/scripts/world-info.js, newWorldInfoEntryDefinition, version 1.20.1).
  */
 import { join } from "node:path";
+import { GREETINGS } from "./bot-fields.js";
+import { listBots } from "./bots.js";
 import { type Card, DEFAULTS, LoreError, type Meta, sameValue, tokens } from "./card.js";
 import { isOn, ordered, toJson } from "./export.js";
 import { lint, type Problem } from "./lint.js";
@@ -76,4 +78,52 @@ export function buildSillyTavern(universe: Universe, chain = false): SillyTavern
   result.json = JSON.stringify({ entries: world }, null, 2) + "\n";
   writeAtomic(result.out, result.json);
   return result;
+}
+
+export interface BotExport extends Omit<SillyTavernResult, "out"> {}
+
+/** An entry as SillyTavern itself writes it inside a character (convertWorldInfoToCharacterBook). */
+function toBookEntry(e: Meta): Meta {
+  return {
+    id: e.uid, keys: e.key, secondary_keys: e.keysecondary, comment: e.comment, content: e.content,
+    constant: e.constant, selective: e.selective, insertion_order: e.order, enabled: !e.disable,
+    position: "before_char", use_regex: true,
+    extensions: {
+      position: e.position, display_index: e.displayIndex, probability: e.probability, useProbability: e.useProbability,
+      depth: e.depth, selectiveLogic: e.selectiveLogic, outlet_name: e.outletName, role: e.role, vectorized: e.vectorized,
+      group: e.group, group_override: e.groupOverride, group_weight: e.groupWeight, use_group_scoring: e.useGroupScoring,
+      exclude_recursion: e.excludeRecursion, prevent_recursion: e.preventRecursion, delay_until_recursion: e.delayUntilRecursion,
+      scan_depth: e.scanDepth, match_whole_words: e.matchWholeWords, case_sensitive: e.caseSensitive,
+      automation_id: e.automationId, sticky: e.sticky, cooldown: e.cooldown, delay: e.delay, triggers: e.triggers, ignore_budget: e.ignoreBudget,
+      match_persona_description: e.matchPersonaDescription, match_character_description: e.matchCharacterDescription,
+      match_character_personality: e.matchCharacterPersonality, match_character_depth_prompt: e.matchCharacterDepthPrompt,
+      match_scenario: e.matchScenario, match_creator_notes: e.matchCreatorNotes,
+    },
+  };
+}
+
+/** A character file (chara_card_v2) for SillyTavern, with the lorebook inside if asked. */
+export function exportBot(universe: Universe, file: string, withLorebook: boolean, chain = false): BotExport {
+  const bot = listBots(universe).bots.find((b) => b.file === file);
+  if (!bot) throw new LoreError(`${file} is no longer there, or cannot be read.`);
+  const lorebook = withLorebook ? buildSillyTavern(universe, chain) : undefined;
+  const result: BotExport = {
+    fileName: `${folderName(bot.name) || "bot"}.json`, count: lorebook?.count ?? 0, disabled: lorebook?.disabled ?? 0,
+    tokens: lorebook?.tokens ?? 0, errors: lorebook?.errors ?? [], notKept: lorebook?.notKept ?? [],
+  };
+  if (lorebook && !lorebook.json) return result;
+  const text = (key: string) => String(bot.fields[key] ?? "");
+  const main = { name: bot.name, ...Object.fromEntries(["description", "personality", "scenario", "first_mes", "mes_example"].map((k) => [k, text(k)])) };
+  const entries = lorebook && Object.values(JSON.parse(lorebook.json!).entries as Record<string, Meta>);
+  const character = {
+    ...main, // the first version of the format, read by other tools
+    spec: "chara_card_v2", spec_version: "2.0",
+    data: {
+      ...main,
+      creator_notes: text("creator_notes"), system_prompt: text("system_prompt"), post_history_instructions: text("post_history_instructions"),
+      alternate_greetings: bot.fields[GREETINGS] ?? [], tags: [], creator: "", character_version: "", extensions: {},
+      ...(entries && { character_book: { name: universe.config().name, extensions: {}, entries: entries.map(toBookEntry) } }),
+    },
+  };
+  return { ...result, json: JSON.stringify(character, null, 2) + "\n" };
 }

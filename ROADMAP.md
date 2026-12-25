@@ -10,6 +10,7 @@
 - Back up and restore a world from the menu.
 - Import merges edits made on JanitorAI with local ones, field by field, and asks when both changed.
 - Export to SillyTavern, as a World Info file.
+- Bots: the characters one chats with, next to the world, with a character file for SillyTavern.
 
 ## Next
 - Import from SillyTavern, if the export proves useful.

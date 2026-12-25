@@ -19,11 +19,13 @@ export function writeAtomic(path: string, text: string) {
   renameSync(tmp, path);
 }
 
-/** A universe folder: world.yaml (name and settings), world/ (the cards) and dist/ (the export). */
+/** A universe folder: world.yaml (name and settings), world/ (the cards), bots/ and dist/ (the export). */
 export class Universe {
   readonly root: string;
   readonly settings: string;
   readonly world: string;
+  /** The bots, see bots.ts. */
+  readonly bots: string;
   readonly out: string;
   readonly ids: string;
   /** What was last exchanged with JanitorAI, see sync.ts. */
@@ -34,6 +36,7 @@ export class Universe {
     this.root = resolve(root);
     this.settings = join(this.root, "world.yaml");
     this.world = join(this.root, "world");
+    this.bots = join(this.root, "bots");
     this.out = join(this.root, "dist", "lorebook.json");
     this.ids = join(this.root, "dist", "ids.json");
     this.sync = join(this.root, "dist", "sync.json");

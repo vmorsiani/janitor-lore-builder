@@ -6,7 +6,7 @@ import { Universe } from "./universe.js";
 
 const folderOf = (universe: Universe) => join(universe.root, ".backup");
 /** What a copy contains. */
-const partsOf = (universe: Universe) => [universe.settings, universe.world, dirname(universe.out), universe.trash];
+const partsOf = (universe: Universe) => [universe.settings, universe.world, universe.bots, dirname(universe.out), universe.trash];
 
 /** The local date and time, as a folder name that sorts well: 2026-01-31_18-05-09. */
 function stamp(now = new Date()): string {
@@ -14,7 +14,7 @@ function stamp(now = new Date()): string {
   return `${[now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join("-")}_${[now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join("-")}`;
 }
 
-/** Copies the settings, the cards, what was exchanged with JanitorAI and the trash can. The copy is itself a world. Returns its folder. */
+/** Copies the settings, the cards, the bots, what was exchanged with JanitorAI and the trash can. The copy is itself a world. Returns its folder. */
 export function backUp(universe: Universe): string {
   const base = join(folderOf(universe), stamp());
   let target = base;

@@ -1,10 +1,12 @@
 import type { CardView, Home, Preview, State } from "../api.js";
 import type { Meta } from "../core/card.js";
+import { BOT_FIELDS, type BotField, GREETINGS } from "../core/bot-fields.js";
+import type { Bot } from "../core/bots.js";
 import type { Backup } from "../core/backup.js";
 import { diffWords, type Piece } from "../core/diff.js";
 import type { InsideTo, Moved, NewCard, Placed } from "../core/edit.js";
 import type { BuildResult } from "../core/export.js";
-import type { SillyTavernResult } from "../core/sillytavern.js";
+import type { BotExport, SillyTavernResult } from "../core/sillytavern.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import { folderName } from "../core/names.js";
 import { CHARACTERS, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag } from "../core/sections.js";
@@ -25,7 +27,7 @@ const LOGIC_LABELS: Record<string, string> = {
 /** Folder of the open world, from the address of the page. Empty on the start screen. */
 const worldRoot = new URLSearchParams(location.search).get("world") ?? "";
 
-let state: State = { name: "", root: "", maxTokens: 300, genericKeys: [], cards: [], invalid: [], sections: [], trash: [] };
+let state: State = { name: "", root: "", maxTokens: 300, genericKeys: [], cards: [], invalid: [], sections: [], trash: [], bots: [], invalidBots: [] };
 let preview: Preview = { problems: [], hits: [], total: 0, entries: 0, tokens: 0 };
 let openPath: string | undefined;
 /** Whether the trash can is shown instead of a card. */
@@ -294,8 +296,10 @@ async function remove(card: CardView) {
 
 function select(path: string) {
   openPath = path;
+  tab = "world";
   trashOpen = false;
   reveal(path);
+  renderBots();
   renderTree();
   renderEditor();
   schedulePreview();
@@ -316,6 +320,13 @@ async function refresh(rebuild = true) {
   $("world").title = state.root;
   document.title = `${state.name} · Lore Builder`;
   renderTree();
+  renderBots();
+  if (tab === "bots") {
+    const bot = botAt(openBot), changed = bot?.file !== botForm?.file || bot?.hash !== botForm?.hash;
+    if (trashOpen || (changed && !(openBot && botDrafts.has(openBot) && botForm?.file === openBot))) renderEditor();
+    else renderActions();
+    return schedulePreview();
+  }
   const openChanged = !after || before?.hash !== after?.hash || before?.path !== after?.path || formPath !== openPath;
   if (openChanged && rebuild && !(openPath && drafts.has(openPath) && formPath === openPath)) renderEditor();
   else renderActions();
@@ -724,6 +735,7 @@ function textField(card: CardView, label: string): HTMLElement {
 let helpOpen = false;
 
 function renderEditor() {
+  if (tab === "bots" && !trashOpen) return renderBotEditor();
   const card = cardAt(openPath);
   formPath = openPath;
   if (!card) {
@@ -746,7 +758,9 @@ function renderEditor() {
   rendered = h("pre");
   $("editor").replaceChildren(h("div", { className: "form" },
     banner,
-    h("div", { className: "card-tools" }, enabledSwitch(card),
+    h("div", { className: "card-tools" },
+      typeOf(tagsOf(card)).label === sectionIn(CHARACTERS)?.label && h("button", { onclick: () => void attempt(() => createBot(current(card))) }, "Make a bot from this card…"),
+      enabledSwitch(card),
       h("button", { className: "remove", title: "Remove", ariaLabel: "Remove", onclick: () => void attempt(() => remove(card)) }, trashIcon())),
     isDraft(card.path) && h("p", { className: "hint" }, "Draft: exported as disabled, so it never triggers. Turn it on or change its place to publish it."),
     by && h("p", { className: "hint" }, `Off because ${nameOf(by)}, which contains it, is off. ${isEnabled(card)
@@ -782,18 +796,269 @@ function renderEditor() {
 }
 let detailsOpen = false;
 
+// --- Bots ---
+
+let tab: "world" | "bots" = "world";
+let openBot: string | undefined;
+/** Unsaved changes to bots, by file. */
+const botDrafts = new Map<string, { hash: string; fields: Meta }>();
+/** The bot the form was built for, and the version of its file. */
+let botForm: { file: string; hash: string } | undefined;
+let showBotTokens = () => {};
+
+const botAt = (file?: string) => state.bots.find((b) => b.file === file);
+const botValue = (bot: Bot, key: string) => { const draft = botDrafts.get(bot.file)?.fields; return draft && key in draft ? draft[key] : bot.fields[key]; };
+const botText = (bot: Bot, key: string) => String(botValue(bot, key) ?? "");
+const botName = (bot: Bot) => botText(bot, "name").trim() || bot.name;
+const greetingsOf = (bot: Bot) => ((botValue(bot, GREETINGS) as unknown[] | null) ?? []).map(String);
+/** Same estimate as for the cards. */
+const tokensOf = (text: string) => Math.round([...text].length / 4);
+
+function changeBot(file: string, key: string, next: unknown) {
+  const bot = botAt(file);
+  if (!bot) return;
+  let draft = botDrafts.get(file);
+  if (!draft) botDrafts.set(file, draft = { hash: bot.hash, fields: {} });
+  const saved = bot.fields[key] ?? (key === GREETINGS ? [] : "");
+  if (same(saved, next) && draft.hash === bot.hash) delete draft.fields[key];
+  else draft.fields[key] = next;
+  if (!Object.keys(draft.fields).length) botDrafts.delete(file);
+  renderBots();
+  renderActions();
+  showBotTokens();
+}
+
+async function saveBot(file = openBot) {
+  const draft = file && botDrafts.get(file);
+  if (!file || !draft) return;
+  const sent = { ...draft.fields };
+  if ("name" in sent && !String(sent.name).trim()) throw new Error("Give the bot a name.");
+  let hash: string;
+  try { ({ hash } = await api<{ hash: string }>("bot/save", { file, hash: draft.hash, fields: sent })); }
+  catch (e) {
+    if (e instanceof ApiError && e.status === 409) return refresh();
+    throw e;
+  }
+  // Text typed while saving stays a draft, now on top of the saved version.
+  for (const [key, value] of Object.entries(sent)) if (same(draft.fields[key], value)) delete draft.fields[key];
+  draft.hash = hash;
+  if (!Object.keys(draft.fields).length) botDrafts.delete(file);
+  if (botForm?.file === file) botForm.hash = hash; // the form already shows what was saved
+  await refresh();
+}
+
+function showTab(next: typeof tab) {
+  tab = next;
+  trashOpen = false;
+  renderTree();
+  renderBots();
+  renderEditor();
+}
+
+function selectBot(file: string) {
+  openBot = file;
+  showTab("bots");
+}
+
+function renderBots() {
+  for (const t of ["world", "bots"] as const) $(`tab-${t}`).ariaSelected = String(tab === t);
+  $("tab-bots").textContent = state.bots.length ? `Bots (${state.bots.length})` : "Bots";
+  $("nav-tools").hidden = $("tree").hidden = tab !== "world";
+  $("bots").hidden = tab !== "bots";
+  const button = (bot: Bot) => {
+    const el = h("button", { className: "card", title: `bots/${bot.file}`, onclick: () => selectBot(bot.file) },
+      h("span", { className: "label" }, botName(bot)), botDrafts.has(bot.file) && h("span", { className: "mark" }, "unsaved"));
+    el.setAttribute("aria-current", String(!trashOpen && bot.file === openBot));
+    return el;
+  };
+  $("bots").replaceChildren(
+    ...state.bots.map(button),
+    ...state.invalidBots.map((i) => h("div", { className: "empty" }, h("span", { className: "mark error" }, "unreadable "), `bots/${i.file}: ${i.message}`)),
+    h("button", { className: "new", onclick: () => void attempt(() => createBot()) }, "+ New bot"),
+    h("p", { className: "hint" }, "A bot is a character you chat with. It is not part of the lorebook."));
+}
+
+/** Creates a bot, from the text of a card if given, and opens it. */
+async function createBot(card?: CardView) {
+  if (card && drafts.has(card.path)) return toast("Save or revert this card first");
+  const name = h("input", { required: true, autofocus: true, value: card ? nameOf(card) : "" });
+  await askUntilDone(card ? `Make a bot from ${nameOf(card)}` : "New bot", "Create", [
+    card && h("p", {}, "Its description starts with the text of this card. The card stays in the lorebook: turn it off if the model should not get the same text twice."),
+    field("Name", name),
+  ], async () => {
+    const { file } = await api<{ file: string }>("bot/create", { name: name.value, card: card?.path });
+    await refresh();
+    selectBot(file);
+  });
+}
+
+async function removeBot(bot: Bot) {
+  if (!await choose(`Remove ${botName(bot)}?`, [{ label: "Remove", value: true, className: "remove" }],
+    h("p", {}, "You can restore it from the trash can, at the bottom left."))) return;
+  await api("bot/remove", { file: bot.file, hash: botAt(bot.file)?.hash });
+  botDrafts.delete(bot.file);
+  openBot = undefined;
+  await refresh();
+}
+
+async function copyText(text: string, what: string, otherwise = "") {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const box = h("textarea", { value: text, rows: 10, readOnly: true, autofocus: true, onfocus: () => box.select() });
+    await ask(`Copy ${what} by hand`, "Done", h("p", {}, `The browser refused access to the clipboard. Press Ctrl+C${otherwise}.`), box);
+    return false;
+  }
+  return true;
+}
+
+function download(name: string, json: string) {
+  const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  h("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+const chainOption = () => {
+  const chain = h("input", { type: "checkbox" });
+  return { chain, content: [
+    h("label", { className: "checkbox" }, chain, "The text of a card can trigger other cards"),
+    h("p", { className: "hint" }, "Off, only the chat triggers cards. On, a card also brings the ones its text names: a card with a list can bring everything in that list, which takes more tokens."),
+  ] };
+};
+
+async function showNotKept(result: { notKept: SillyTavernResult["notKept"] }) {
+  if (result.notKept.length) {
+    await ask("Exported, except a few settings", "OK",
+      h("p", {}, "SillyTavern has no equivalent for these:"),
+      messageList(result.notKept.map((n) => `${n.path}: ${n.message}`)));
+  }
+}
+
+async function downloadBot(bot: Bot) {
+  if (botDrafts.has(bot.file)) return toast("Save or revert this bot first");
+  const lorebook = h("input", { type: "checkbox", checked: true }), { chain, content } = chainOption();
+  const lorebookOptions = h("div", {}, ...content);
+  lorebook.onchange = () => { lorebookOptions.hidden = !lorebook.checked; };
+  if (!await ask(`Download ${botName(bot)} for SillyTavern`, "Download",
+    h("p", {}, "In SillyTavern, open the characters panel, click Import Character from File and choose the downloaded file. It creates a new character each time."),
+    h("label", { className: "checkbox" }, lorebook, `Include the lorebook of ${state.name}`),
+    lorebookOptions)) return;
+  if (lorebook.checked && drafts.size) return saveFirst();
+  const result = await api<BotExport>("bot/export", { file: bot.file, withLorebook: lorebook.checked, chain: chain.checked });
+  if (!result.json) return notExported(result.errors);
+  download(result.fileName, result.json);
+  toast(`${result.fileName} downloaded${lorebook.checked ? `, with ${result.count} lorebook entries` : ""}.`);
+  await showNotKept(result);
+}
+
+function botField(file: string, { key, label, hint, rows }: BotField): HTMLElement {
+  const bot = botAt(file)!, id = `bot-${key}`;
+  const text = h("textarea", { id, rows, value: botText(bot, key), oninput: () => changeBot(file, key, text.value) });
+  const count = h("span", { className: "mark" });
+  const copy = h("button", { type: "button", ariaLabel: `Copy ${label}`, onclick: () => void attempt(async () => {
+    if (await copyText(text.value, label)) toast(`${label} copied`);
+  }) }, "Copy");
+  counters.push(() => {
+    count.textContent = text.value ? `~${tokensOf(text.value)} tokens` : "";
+    copy.disabled = !text.value;
+  });
+  return h("div", { className: "field" }, h("div", { className: "bot-label" }, h("label", { htmlFor: id }, label), count, copy),
+    text, h("p", { className: "hint" }, hint));
+}
+/** Update the token counts and copy buttons of the open form. */
+let counters: (() => void)[] = [];
+
+function greetingFields(file: string): HTMLElement {
+  const list = h("div", { className: "field" });
+  const all = () => greetingsOf(botAt(file)!);
+  const draw = () => list.replaceChildren(
+    ...all().map((greeting, i) => {
+      const text = h("textarea", { rows: 5, value: greeting, ariaLabel: `Other first message ${i + 1}`,
+        oninput: () => changeBot(file, GREETINGS, all().map((g, j) => (j === i ? text.value : g))) });
+      return h("div", { className: "greeting" }, h("div", { className: "bot-label" }, h("span", { className: "name" }, `Other first message ${i + 1}`),
+        h("button", { type: "button", onclick: () => void attempt(async () => { if (await copyText(text.value, "the message")) toast("Message copied"); }) }, "Copy"),
+        h("button", { type: "button", onclick: () => { changeBot(file, GREETINGS, all().filter((_, j) => j !== i)); draw(); } }, "Remove")), text);
+    }),
+    h("div", {}, h("button", { type: "button", onclick: () => {
+      changeBot(file, GREETINGS, [...all(), ""]);
+      draw();
+      [...list.querySelectorAll("textarea")].at(-1)?.focus();
+    } }, "+ Other first message")),
+    h("p", { className: "hint" }, "Alternate Greetings in SillyTavern: you pick one when a chat starts."));
+  draw();
+  return list;
+}
+
+function renderBotEditor() {
+  const bot = botAt(openBot);
+  counters = [];
+  showBotTokens = () => {};
+  banner = h("div");
+  botForm = bot && { file: bot.file, hash: bot.hash };
+  if (!bot) {
+    actions = h("div");
+    $("editor").replaceChildren(banner, h("p", { className: "empty" },
+      state.bots.length ? "Pick a bot on the left." : "No bot yet. Create one with New bot, or from a character card of the world."));
+    return renderActions();
+  }
+  const { file } = bot;
+  actions = h("div", { className: "actions" });
+  const name = h("input", { value: botText(bot, "name"), oninput: () => changeBot(file, "name", name.value) });
+  const total = h("p", { className: "hint" });
+  const fields = (group: BotField["group"]) => BOT_FIELDS.filter((f) => f.group === group).map((f) => botField(file, f));
+  $("editor").replaceChildren(h("div", { className: "form" },
+    banner,
+    h("div", { className: "card-tools" },
+      h("button", { onclick: () => void attempt(() => downloadBot(botAt(file) ?? bot)) }, "Download for SillyTavern…"),
+      h("button", { className: "remove", title: "Remove", ariaLabel: "Remove", onclick: () => void attempt(() => removeBot(bot)) }, trashIcon())),
+    h("div", { className: "title" }, field("Name", name)),
+    total, ...fields("main"), greetingFields(file), actions,
+    h("details", { open: BOT_FIELDS.some((f) => f.group === "more" && botText(bot, f.key)) }, h("summary", {}, "More fields"), h("div", { className: "form" }, ...fields("more"))),
+    h("div", { className: "path" }, `bots/${file}`)));
+  showBotTokens = () => {
+    const now = botAt(file);
+    if (!now) return;
+    for (const update of counters) update();
+    const always = ["name", ...BOT_FIELDS.filter((f) => f.always).map((f) => f.key)].reduce((sum, key) => sum + tokensOf(botText(now, key)), 0);
+    total.textContent = `~${always} tokens sent with every message: the name, description, personality and scenario. The first message and the examples are part of the chat, and leave it when it gets long.`;
+  };
+  showBotTokens();
+  renderActions();
+}
+
+function renderBotActions() {
+  const bot = botAt(openBot), draft = openBot ? botDrafts.get(openBot) : undefined;
+  const conflict = draft && draft.hash !== bot?.hash;
+  const discard = () => { botDrafts.delete(openBot!); renderBots(); renderEditor(); };
+  banner.className = conflict ? "banner" : "";
+  banner.replaceChildren(...(!conflict ? [] : bot ? [
+    h("p", {}, "This bot changed on disk while you were editing it."),
+    h("button", { onclick: discard }, "Load the disk version"),
+    h("button", { onclick: () => { draft.hash = bot.hash; renderEditor(); } }, "Keep my changes"),
+  ] : [
+    h("p", {}, "This bot was moved or deleted on disk. Your unsaved text:"),
+    h("button", { onclick: discard }, "Discard it"),
+    h("pre", {}, Object.values(draft.fields).flat().join("\n\n")),
+  ]));
+  if (!bot) return;
+  actions.replaceChildren(
+    h("button", { className: "primary", disabled: !draft || Boolean(conflict), title: "Ctrl+S", onclick: () => void attempt(() => saveBot()) }, "Save"),
+    h("button", { disabled: !draft, onclick: discard }, "Revert"));
+}
+
 // --- Trash can ---
 
 function showTrash() {
-  openPath = undefined;
+  openPath = openBot = undefined;
   trashOpen = true;
   renderTree();
+  renderBots();
   renderEditor();
   schedulePreview();
 }
 
 function renderTrash() {
   const origin = ({ path, kind }: Trashed) => {
+    if (kind === "bot") return "bot";
     if (kind === "text") return "a version of its text that you did not keep during an import";
     const parent = parentOf(path);
     const parentName = parent && (cardAt(parent) ? nameAt(parent) : state.trash.find((t) => t.path === parent)?.name ?? nameAt(parent));
@@ -804,14 +1069,19 @@ function renderTrash() {
   $("editor").replaceChildren(h("div", { className: "form" },
     h("div", { className: "trash-head" }, h("h2", {}, "Trash can"),
       h("button", { className: "remove", disabled: !state.trash.length, onclick: () => void attempt(empty) }, "Empty trash can")),
-    h("p", { className: "hint" }, "Cards in the trash can are never exported."),
+    h("p", { className: "hint" }, "What is in the trash can is never exported."),
     h("div", {}, ...state.trash.map((t) => h("div", { className: "trashed" },
       h("div", {}, t.name, h("small", {}, `${origin(t)}${t.inside ? `, with ${countOf(t.inside, "card")} inside` : ""}, removed ${date(t.removedAt)}`)),
-      t.kind === "card" && h("button", { ariaLabel: `Restore ${t.name}`, onclick: () => void attempt(() => restore(t)) }, "Restore"))),
+      t.kind !== "text" && h("button", { ariaLabel: `Restore ${t.name}`, onclick: () => void attempt(() => restore(t)) }, "Restore"))),
       !state.trash.length && h("p", { className: "empty" }, "The trash can is empty."))));
 }
 
 async function restore(item: Trashed) {
+  if (item.kind === "bot") {
+    await api("bot/restore", { file: item.file });
+    await refresh();
+    return toast(`${item.name} is back in the bots`);
+  }
   const { path } = await api<{ path: string }>("restore", { file: item.file, withInside: true });
   reveal(path);
   await refresh();
@@ -828,6 +1098,7 @@ async function empty() {
 
 /** Save buttons, and the warning shown when the file changed under a draft. */
 function renderActions() {
+  if (tab === "bots") return renderBotActions();
   const card = cardAt(openPath), draft = openPath ? drafts.get(openPath) : undefined;
   const conflict = draft && (!card || card.hash !== draft.hash);
   banner.className = conflict ? "banner" : "";
@@ -897,22 +1168,15 @@ const saveFirst = () => toast(`Save or revert first: ${[...drafts.keys()].join("
 
 async function exportToSillyTavern(): Promise<void> {
   if (drafts.size) return saveFirst();
-  const chain = h("input", { type: "checkbox" });
+  const { chain, content } = chainOption();
   if (!await ask("Export to SillyTavern", "Download",
     h("p", {}, "In SillyTavern, open World Info (the book icon), click Import and choose the downloaded file. The world gets the name of the file."),
-    h("label", { className: "checkbox" }, chain, "The text of a card can trigger other cards"),
-    h("p", { className: "hint" }, "Off, only the chat triggers cards. On, a card also brings the ones its text names: a card with a list can bring everything in that list, which takes more tokens."))) return;
+    ...content)) return;
   const result = await api<SillyTavernResult>("build/sillytavern", { chain: chain.checked });
   if (!result.json) return notExported(result.errors);
-  const url = URL.createObjectURL(new Blob([result.json], { type: "application/json" }));
-  h("a", { href: url, download: result.fileName }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  download(result.fileName, result.json);
   toast(`${result.fileName}: ${result.count} entries${result.disabled ? `, ${result.disabled} of them disabled` : ""} (~${result.tokens} tokens).`);
-  if (result.notKept.length) {
-    await ask("Exported, except a few settings", "OK",
-      h("p", {}, "SillyTavern has no equivalent for these:"),
-      messageList(result.notKept.map((n) => `${n.path}: ${n.message}`)));
-  }
+  await showNotKept(result);
 }
 
 async function exportToJanitor(acceptIds = false): Promise<void> {
@@ -926,13 +1190,7 @@ async function exportToJanitor(acceptIds = false): Promise<void> {
       messageList(result.idErrors.map((p) => (p.path ? `${p.path}: ${p.message}` : p.message))));
     if (accepted) await exportToJanitor(true);
   } else if (result.json) {
-    try { await navigator.clipboard.writeText(result.json); }
-    catch {
-      const text = h("textarea", { value: result.json, rows: 10, readOnly: true, autofocus: true, onfocus: () => text.select() });
-      await ask("Copy the JSON by hand", "Done",
-        h("p", {}, "The browser refused access to the clipboard. Press Ctrl+C, or use dist/lorebook.json."), text);
-      return;
-    }
+    if (!await copyText(result.json, "the JSON", ", or use dist/lorebook.json")) return;
     const waiting = result.withoutId.length
       ? ` ${result.withoutId.length} without an id: once this is saved on JanitorAI, copy its JSON from there and import it here.` : "";
     toast(`${result.count} entries copied${result.disabled ? `, ${result.disabled} of them disabled` : ""} (~${result.tokens} tokens).${waiting}`);
@@ -1167,12 +1425,14 @@ async function worldSettings() {
 
 /** Asks what to do with unsaved cards, which a copy of the world would not contain. False if the user cancels. */
 async function settleUnsaved(without: string): Promise<boolean> {
-  if (!drafts.size) return true;
-  const answer = await choose("Some cards are not saved", [{ label: "Save them first", value: "save" }, { label: without, value: "skip" }],
-    h("p", {}, "A backup is a copy of what is saved. These changes are not:"), messageList([...drafts.keys()].map(nameAt)));
+  if (!drafts.size && !botDrafts.size) return true;
+  const unsaved = () => [...[...drafts.keys()].map(nameAt), ...[...botDrafts.keys()].map((f) => { const bot = botAt(f); return bot ? botName(bot) : f; })];
+  const answer = await choose("Some changes are not saved", [{ label: "Save them first", value: "save" }, { label: without, value: "skip" }],
+    h("p", {}, "A backup is a copy of what is saved. These changes are not:"), messageList(unsaved()));
   if (answer === "save") {
     for (const path of [...drafts.keys()]) await save(path);
-    if (drafts.size) throw new Error(`Nothing was done, this could not be saved: ${[...drafts.keys()].map(nameAt).join(", ")}`);
+    for (const file of [...botDrafts.keys()]) await saveBot(file);
+    if (drafts.size || botDrafts.size) throw new Error(`Nothing was done, this could not be saved: ${unsaved().join(", ")}`);
   }
   return answer !== undefined;
 }
@@ -1181,7 +1441,7 @@ async function backUpWorld() {
   if (!await settleUnsaved("Back up without them")) return;
   const { folder } = await api<{ folder: string }>("backup", {});
   await ask("Backup done", "OK",
-    h("p", {}, "The whole world was copied, with its settings and its trash can. The copy is in:"), h("div", { className: "path" }, folder),
+    h("p", {}, "The whole world was copied, with its bots, its settings and its trash can. The copy is in:"), h("div", { className: "path" }, folder),
     h("p", {}, "To go back to it, use Restore backup… in the menu."));
 }
 
@@ -1195,10 +1455,11 @@ async function restoreWorld() {
       date(b), h("small", {}, countOf(b.cards, "card"))))));
   if (!chosen || !await settleUnsaved("Lose these changes")) return;
   if (!await ask("Restore this backup?", "Restore",
-    h("p", {}, `The world goes back to how it was on ${date(chosen)}, with ${countOf(chosen.cards, "card")}. The world as it is now is backed up first, so you can come back to it. JanitorAI does not change until you paste a new export there.`))) return;
+    h("p", {}, `The world and its bots go back to how they were on ${date(chosen)}, with ${countOf(chosen.cards, "card")}. The world as it is now is backed up first, so you can come back to it. JanitorAI does not change until you paste a new export there.`))) return;
   const { folder } = await api<{ folder: string }>("backup/restore", { name: chosen.name });
   drafts.clear();
-  openPath = undefined;
+  botDrafts.clear();
+  openPath = openBot = undefined;
   trashOpen = false;
   const { backup } = await api<State>("state?opening"); // converts a copy made by an earlier version
   await refresh();
@@ -1270,12 +1531,14 @@ $("export-menu").replaceChildren(...EXPORTS.map((e) => h("button", {
 }, h("span", {}, e.label, h("small", {}, e.note)))));
 $("filter").oninput = renderTree;
 $("trash").onclick = showTrash;
+$("tab-world").onclick = () => showTab("world");
+$("tab-bots").onclick = () => showTab("bots");
 $("sim-text").oninput = schedulePreview;
 $("import").onclick = () => void attempt(importWorld);
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void attempt(() => save()); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void attempt(() => (tab === "bots" ? saveBot() : save())); }
 });
-window.addEventListener("beforeunload", (e) => { if (drafts.size) e.preventDefault(); });
+window.addEventListener("beforeunload", (e) => { if (drafts.size || botDrafts.size) e.preventDefault(); });
 
 async function openPage() {
   if (!worldRoot) return showHome();
