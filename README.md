@@ -6,7 +6,7 @@ Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown car
 
 - One readable file per entry, in a real tree: a faction can contain characters, a character items, a location other locations... JanitorAI only has a flat list
 - An editor with a card tree, live checks and a simulator that shows which entries a message triggers
-- Import and export of the JanitorAI JSON, keeping entry ids
+- Import and export of the JanitorAI JSON that keeps every setting of your entries: ids, activation scripts, and even the settings this tool does not know
 - No database and no account: it reads and writes your files, and only listens on your own machine
 
 **Type a message to see which entries it triggers, and why:**
@@ -104,7 +104,7 @@ One Markdown file is one entry: a YAML header, then the text sent to the model.
 
 Other JanitorAI fields (`probability`, `constant`, `enabled`, `activationScript`...) can be added as they are when they differ from the default.
 
-Nothing from JanitorAI is lost on the way. Scripts, inclusion groups and extensions are kept in the card and exported unchanged. Fields that this tool does not know go under `janitor:` in the card and are exported exactly as they came. The editor shows them under **Advanced**.
+No setting of an entry is lost on the way. Scripts, inclusion groups and extensions are kept in the card and exported unchanged. Fields that this tool does not know go under `janitor:` in the card and are exported exactly as they came. The editor shows them under **Advanced**. Only an entry with an empty text is left out of the export.
 
 ### The list of what is inside
 
