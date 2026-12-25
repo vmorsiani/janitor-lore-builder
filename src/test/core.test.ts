@@ -16,6 +16,7 @@ import { closest } from "../core/similar.js";
 import { addHeadings, headingsFor } from "../core/sections.js";
 import { simulate } from "../core/sim.js";
 import { emptyTrash, listTrash, restoreCard } from "../core/trash.js";
+import { acceptGone, idProblems } from "../core/ids.js";
 import { hash, Universe } from "../core/universe.js";
 import { upgrade } from "../core/upgrade.js";
 
@@ -761,6 +762,25 @@ test("build stops when an id was changed, erased or is gone, unless accepted", (
   assert.match(r.idErrors[0]!.message, /gone/);
   assert.equal(r.json, undefined);
   assert.ok(build(u, true).json);
+});
+
+test("accepting that one card is gone settles only that one", () => {
+  importJson(u, uploaded());
+  const bram = "characters/bram-tillery.md", hashOf = (path: string) => hash(u.read(path)), gone = () => build(u).idErrors.map((p) => p.goneId);
+  const idOf = (path: string) => parseCard(path, u.read(path)).id!, odileId = idOf(ODILE), bramId = idOf(bram);
+  acceptGone(u, odileId); // it is not gone: nothing changes
+  removeCard(u, ODILE, hashOf(ODILE));
+  removeCard(u, bram, hashOf(bram));
+  assert.deepEqual(gone().sort(), [odileId, bramId].sort());
+  assert.deepEqual(idProblems(u.loadAll(), u.knownIds(), [ODILE]).gone.map((p) => p.goneId), [bramId]); // unreadable is not gone
+  acceptGone(u, odileId);
+  assert.deepEqual(gone(), [bramId]); // the export is still protected
+  restoreCard(u, listTrash(u).find((t) => t.id === bramId)!.file);
+  assert.deepEqual(gone(), []);
+  assert.ok(build(u).json);
+  restoreCard(u, listTrash(u)[0]!.file);
+  assert.equal(idOf(ODILE), odileId);
+  assert.ok(build(u).json);
 });
 
 test("diff marks the words that are only on one side", () => {

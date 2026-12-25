@@ -115,6 +115,9 @@ export class Universe {
   saveIds(cards: Card[]) {
     const ids: KnownIds = {};
     for (const c of cards) if (c.id) ids[c.id] = { name: c.name, path: c.rel };
+    this.writeIds(ids);
+  }
+  writeIds(ids: KnownIds) {
     writeAtomic(this.ids, JSON.stringify(ids, null, 2) + "\n");
   }
 }

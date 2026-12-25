@@ -4,7 +4,13 @@ import { isOfType, LIST, listOf, LOCATIONS, SECTIONS, sectionNamed } from "./sec
 import { closest } from "./similar.js";
 import type { Config } from "./universe.js";
 
-export interface Problem { level: "error" | "warning"; path?: string; message: string }
+export interface Problem {
+  level: "error" | "warning";
+  path?: string;
+  message: string;
+  /** The id of a card that is gone: see acceptGone. */
+  goneId?: string;
+}
 
 export const showProblem = (p: Problem) => (p.path ? `${p.path}: ${p.message}` : p.message);
 

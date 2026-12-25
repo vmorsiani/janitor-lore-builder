@@ -14,7 +14,7 @@ import { addMissingLists, addSection, applyEdit, ConflictError, createCard, crea
 import { type Config, DEFAULTS, deviceFilter } from "./core/config.js";
 import { build, ordered, render } from "./core/export.js";
 import { buildSillyTavern, exportBot } from "./core/sillytavern.js";
-import { idProblems } from "./core/ids.js";
+import { acceptGone, idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
 import { lint } from "./core/lint.js";
 import { simulate } from "./core/sim.js";
@@ -63,7 +63,7 @@ function preview(universe: Universe, { text, path, edit }: PreviewRequest): Prev
   const i = cards.findIndex((c) => c.rel === path);
   let open: Card | undefined = cards[i];
   if (open && edit) cards[i] = open = applyEdit(open, edit);
-  const { changed, gone } = idProblems(cards, universe.knownIds());
+  const { changed, gone } = idProblems(cards, universe.knownIds(), invalid.map((p) => p.path));
   const entries = ordered(cards);
   return {
     entries: entries.length,
@@ -151,6 +151,7 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
     "/api/move": (u, b) => moveCard(u, b.path, b.hash, b.to),
     "/api/remove": (u, b) => removeCard(u, b.path, b.hash, b.insideTo),
     "/api/restore": (u, b) => ({ path: restoreCard(u, b.file, b.withInside === true) }),
+    "/api/gone/accept": (u, b) => { acceptGone(u, b.id); return {}; },
     "/api/empty-trash": (u) => { emptyTrash(u); return {}; },
     "/api/section/add": (u, b) => { addSection(u, b.dir); return {}; },
     "/api/section/remove": (u, b) => { removeSection(u, b.dir); return {}; },

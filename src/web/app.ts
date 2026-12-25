@@ -1283,8 +1283,21 @@ function problemList(onOpen = () => {}): HTMLElement[] {
     return h("div", { className: `problem ${p.level}` },
       h("span", { className: "level" }, p.level === "error" ? "Error: " : "Warning: "), p.message,
       p.path !== undefined && h("small", {}, card
-        ? h("button", { type: "button", className: "link", onclick: () => { onOpen(); select(card.path); } }, nameOf(card)) : p.path));
+        ? h("button", { type: "button", className: "link", onclick: () => { onOpen(); select(card.path); } }, nameOf(card)) : p.path),
+      p.goneId !== undefined && goneButtons(p.goneId, onOpen));
   });
+}
+
+/** What to do about a card that is gone: it was meant, or put it back if it is in the trash can. */
+function goneButtons(id: string, onClick: () => void): HTMLElement {
+  const trashed = state.trash.find((t) => t.kind === "card" && t.id === id);
+  return h("div", { className: "row" },
+    h("button", { type: "button", onclick: () => { onClick(); void attempt(async () => {
+      await api("gone/accept", { id });
+      await refresh();
+      toast("Noted. If JanitorAI still has this entry, it goes away the next time you paste an export there.");
+    }); } }, "Yes, I deleted it"),
+    trashed && h("button", { type: "button", onclick: () => { onClick(); void attempt(() => restore(trashed)); } }, "Restore the card"));
 }
 
 // --- Header ---

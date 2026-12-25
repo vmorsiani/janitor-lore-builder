@@ -192,7 +192,7 @@ JanitorAI recognizes an entry by its `id`. `import` and `build` therefore record
 
 - `check` and `build` fail if an id was changed, erased or is gone.
 - `import` refuses a JSON with missing or duplicate ids, and stops if a local id was changed. Nothing is written in that case.
-- For an intended deletion: `lore build <world> --accept-ids`, or accept it in the editor.
+- For an intended deletion: in the **Checks** of the editor, choose **Yes, I deleted it**, or **Restore the card** if it is still in the trash can. From the command line, `lore build <world> --accept-ids` accepts all of them.
 
 A new card has no id, which does not block the build:
 

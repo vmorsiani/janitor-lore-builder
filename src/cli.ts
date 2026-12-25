@@ -76,7 +76,7 @@ function main(): number {
     case "check": {
       const universe = open(dir);
       const { cards, invalid } = universe.load();
-      const { changed, gone } = idProblems(cards, universe.knownIds());
+      const { changed, gone } = idProblems(cards, universe.knownIds(), invalid.map((i) => i.path));
       const problems = [...lint(cards, universe.config()), ...changed, ...gone];
       const errors = [...invalid.map((i) => `${i.path}: ${i.message}`),
         ...problems.filter((p) => p.level === "error").map(showProblem)];
