@@ -29,7 +29,7 @@ Found a bug? [Open an issue](https://github.com/vmorsiani/lore-builder/issues) w
 
 ## Quick start for developers
 
-Requires Node.js 22 or later.
+Requires Node.js 22.2 or later.
 
     npm install          # also compiles the tool
     npm run demo         # opens the demo world in the browser
@@ -80,7 +80,8 @@ The **Bots** tab, above the filter, holds the characters you chat with. A bot is
 
 - The fields have the names that SillyTavern gives them, each with its size in tokens and a **Copy** button. The total at the top is what every message costs.
 - **Make a bot from this card**, on a character card, starts the description with the text of that card.
-- **Export to SillyTavern** makes a character file, with the lorebook inside if you want. SillyTavern then offers to import that lorebook when you open the character.
+- Drop an image on the bot, PNG, JPEG or WebP, to make it its avatar.
+- **Export to SillyTavern** makes a character file, with the lorebook inside if you want: a PNG to drag onto the SillyTavern page, or a JSON if the bot has no image. Anyone who gets the file can read all that is inside. SillyTavern then offers to import that lorebook when you open the character.
 
 Bots are included in the backups, and a removed one goes to the trash can.
 
@@ -96,7 +97,7 @@ Bots are included in the backups, and a removed one goes to the trash can.
         items/*.md, factions/*.md...        the other sections
         _inbox/*.md                         imported, to be sorted
         _drafts/*.md                        exported as disabled
-      bots/*.yaml                           the bots, one file each
+      bots/*.yaml                           the bots, one file each, and a .png of the same name for their image
       dist/lorebook.json                    the generated export for JanitorAI
       dist/sillytavern/*.json               the one for SillyTavern
       dist/ids.json                         the known ids

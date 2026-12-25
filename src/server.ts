@@ -5,7 +5,7 @@ import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CardView, type Home, type Preview, type PreviewRequest, type State, WORLD_HEADER } from "./api.js";
 import { backUp, listBackups, restoreBackup } from "./core/backup.js";
-import { botFiles, createBot, listBots, removeBot, restoreBot, saveBot } from "./core/bots.js";
+import { botFiles, createBot, imagePath, listBots, removeBot, restoreBot, saveBot, setBotImage } from "./core/bots.js";
 import { type Card, LoreError, parseCard, tokens } from "./core/card.js";
 import { addMissingLists, addSection, applyEdit, ConflictError, createCard, createMissingCard, createWorldCard, moveCard, removeCard, removeSection, saveCard, sections } from "./core/edit.js";
 import { build, ordered, render } from "./core/export.js";
@@ -76,7 +76,7 @@ function preview(universe: Universe, { text, path, edit }: PreviewRequest): Prev
 /** Changes whenever a file the page depends on is added, removed or modified. */
 function signature(universe: Universe): string {
   const files = [...universe.paths().map((p) => universe.file(p)), universe.settings, universe.ids, universe.out, universe.trash, universe.world,
-    ...botFiles(universe).map((f) => join(universe.bots, f)), universe.bots];
+    ...botFiles(universe).flatMap((f) => [join(universe.bots, f), imagePath(universe, f)]), universe.bots];
   return files.map((f) => {
     const s = statSync(f, { throwIfNoEntry: false });
     return s ? `${f}:${s.mtimeMs}:${s.size}` : f;
@@ -149,6 +149,7 @@ export function createLoreServer(recent = new RecentWorlds()) {
     "/api/import": (u, b) => importJson(u, b.data, { acceptIds: b.acceptIds === true, keep: b.keep, skipTrashed: b.skipTrashed === true }),
     "/api/bot/create": (u, b) => ({ file: createBot(u, b.name, b.card) }),
     "/api/bot/save": (u, b) => ({ hash: saveBot(u, b.file, b.hash, b.fields) }),
+    "/api/bot/image": (u, b) => { setBotImage(u, b.file, b.png); return {}; },
     "/api/bot/remove": (u, b) => { removeBot(u, b.file, b.hash); return {}; },
     "/api/bot/restore": (u, b) => ({ file: restoreBot(u, b.file) }),
     "/api/bot/export": (u, b) => exportBot(u, b.file, b.withLorebook === true, b.chain === true),
@@ -184,6 +185,12 @@ export function createLoreServer(recent = new RecentWorlds()) {
       }
       const result = state(universe);
       return send(res, 200, backup ? { ...result, backup } : result);
+    }
+    if (path === "/api/bot/image") { // shown by an <img>, which cannot send a header
+      const image = imagePath(worldOf(encodeURIComponent(searchParams.get("world") ?? "")), searchParams.get("file") ?? "");
+      if (!existsSync(image)) return send(res, 404, { error: "not found" });
+      res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" });
+      return void res.end(readFileSync(image));
     }
     if (path === "/api/events") {
       const universe = worldOf(encodeURIComponent(searchParams.get("world") ?? ""));

@@ -325,6 +325,7 @@ async function refresh(rebuild = true) {
     const bot = botAt(openBot), changed = bot?.file !== botForm?.file || bot?.hash !== botForm?.hash;
     if (trashOpen || (changed && !(openBot && botDrafts.has(openBot) && botForm?.file === openBot))) renderEditor();
     else renderActions();
+    if (bot && bot.image !== botForm?.image) showBotImage();
     return schedulePreview();
   }
   const openChanged = !after || before?.hash !== after?.hash || before?.path !== after?.path || formPath !== openPath;
@@ -803,8 +804,10 @@ let openBot: string | undefined;
 /** Unsaved changes to bots, by file. */
 const botDrafts = new Map<string, { hash: string; fields: Meta }>();
 /** The bot the form was built for, and the version of its file. */
-let botForm: { file: string; hash: string } | undefined;
+let botForm: { file: string; hash: string; image?: string } | undefined;
 let showBotTokens = () => {};
+/** Draws the image of the open bot again. */
+let showBotImage = () => {};
 
 const botAt = (file?: string) => state.bots.find((b) => b.file === file);
 const botValue = (bot: Bot, key: string) => { const draft = botDrafts.get(bot.file)?.fields; return draft && key in draft ? draft[key] : bot.fields[key]; };
@@ -867,6 +870,7 @@ function renderBots() {
   $("bots").hidden = tab !== "bots";
   const button = (bot: Bot) => {
     const el = h("button", { className: "card", title: `bots/${bot.file}`, onclick: () => selectBot(bot.file) },
+      h("span", { className: "thumb" }, bot.image !== undefined && h("img", { src: imageUrl(bot), alt: "" })),
       h("span", { className: "label" }, botName(bot)), botDrafts.has(bot.file) && h("span", { className: "mark" }, "unsaved"));
     el.setAttribute("aria-current", String(!trashOpen && bot.file === openBot));
     return el;
@@ -911,8 +915,8 @@ async function copyText(text: string, what: string, otherwise = "") {
   return true;
 }
 
-function download(name: string, json: string) {
-  const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+function downloadFile(name: string, content: string | Uint8Array<ArrayBuffer>, type = "application/json") {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   h("a", { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
@@ -924,7 +928,7 @@ const DONE: Record<Delivery, string> = { copy: "copied", download: "downloaded" 
 /** Copies or downloads an export. False if the user had to copy it by hand. */
 async function deliver(how: Delivery, fileName: string, json: string): Promise<boolean> {
   if (how === "copy") return copyText(json, "the JSON", ", or export again and choose Download");
-  download(fileName, json);
+  downloadFile(fileName, json);
   return true;
 }
 
@@ -950,17 +954,70 @@ async function exportBot(bot: Bot) {
   const lorebookOptions = h("div", {}, ...content);
   lorebook.onchange = () => { lorebookOptions.hidden = !lorebook.checked; };
   const how = await choose(`Export ${botName(bot)} to SillyTavern`, [DOWNLOAD, COPY],
-    h("p", {}, "In SillyTavern, open the characters panel, click Import Character from File and choose the downloaded file. It creates a new character each time. To change one that exists, copy the fields one by one."),
+    h("p", {}, "Drag the downloaded file onto the SillyTavern page, or use Import Character from File in its characters panel. The bot is then in that panel; open it to get its lorebook. Each import creates a new character. To change one that exists, copy the fields one by one."),
+    h("p", {}, bot.image !== undefined ? "The file is the image of the bot, with the character hidden inside." : "Without an image, the file is a JSON and the character has no avatar. Add an image to get a PNG."),
     h("label", { className: "checkbox" }, lorebook, `Include the lorebook of ${state.name}`),
-    lorebookOptions);
+    lorebookOptions,
+    h("p", { className: "hint" }, "If you share this file, whoever gets it can read all of it: the bot and, if you include it, the whole lorebook with its secrets."));
   if (!how) return;
   if (lorebook.checked && drafts.size) return saveFirst();
   const result = await api<BotExport>("bot/export", { file: bot.file, withLorebook: lorebook.checked, chain: chain.checked });
   if (!result.json) return notExported(result.errors);
-  if (!await deliver(how, result.fileName, result.json)) return;
+  if (how === "download" && result.png) downloadFile(result.png.fileName, Uint8Array.from(atob(result.png.data), (c) => c.charCodeAt(0)), "image/png");
+  else if (!await deliver(how, result.fileName, result.json)) return;
   toast(`${botName(bot)} ${DONE[how]}${lorebook.checked ? `, with ${result.count} lorebook entries` : ""}.`);
   await showNotKept(result);
 }
+
+const imageUrl = (bot: Bot) => `/api/bot/image?${new URLSearchParams({ world: state.root, file: bot.file, version: bot.image ?? "" })}`;
+
+/** Enough for an avatar, and small enough for the file to be easy to share. */
+const MAX_WIDTH = 1024, MAX_HEIGHT = 1536;
+
+/** Any image the browser can read, as a PNG in base64. */
+async function toPng(file: File): Promise<string> {
+  let image: ImageBitmap;
+  try { image = await createImageBitmap(file); }
+  catch { throw new Error(`${file.name} is not an image that can be read. Use a PNG, a JPEG or a WebP.`); }
+  const scale = Math.min(1, MAX_WIDTH / image.width, MAX_HEIGHT / image.height);
+  const canvas = h("canvas", { width: Math.round(image.width * scale), height: Math.round(image.height * scale) }), context = canvas.getContext("2d")!;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  image.close();
+  return canvas.toDataURL("image/png").split(",")[1]!;
+}
+
+async function setImage(file: string, image: File | null) {
+  await api("bot/image", { file, png: image && await toPng(image) });
+  await refresh();
+}
+
+/** The image of a bot, which can be dropped anywhere on its form. */
+function imageField(file: string): HTMLElement {
+  const input = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/*", hidden: true });
+  input.onchange = () => void attempt(async () => {
+    const chosen = input.files?.[0];
+    input.value = ""; // so that the same file can be chosen again
+    if (chosen) await setImage(file, chosen);
+  });
+  const box = h("div", { className: "avatar" });
+  showBotImage = () => {
+    const bot = botAt(file);
+    if (!bot) return;
+    if (botForm) botForm.image = bot.image;
+    box.replaceChildren(
+      h("button", { type: "button", title: "Choose an image", ariaLabel: "Choose an image", onclick: () => input.click() },
+        bot.image !== undefined ? h("img", { src: imageUrl(bot), alt: `Image of ${botName(bot)}` }) : "Drop an image here, or click to choose one"),
+      h("div", {}, h("p", { className: "hint" }, bot.image !== undefined ? "Drop another image to replace it." : "It becomes the avatar in SillyTavern. PNG, JPEG or WebP."),
+        bot.image !== undefined && h("button", { type: "button", onclick: () => void attempt(async () => {
+          if (await choose("Remove this image?", [{ label: "Remove", value: true, className: "remove" }], h("p", {}, "It is deleted from the world. Your original file is not touched."))) await setImage(file, null);
+        }) }, "Remove image")), input);
+  };
+  showBotImage();
+  return box;
+}
+
+const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
 
 function botField(file: string, { key, label, hint, rows }: BotField): HTMLElement {
   const bot = botAt(file)!, id = `bot-${key}`;
@@ -1003,9 +1060,9 @@ function greetingFields(file: string): HTMLElement {
 function renderBotEditor() {
   const bot = botAt(openBot);
   counters = [];
-  showBotTokens = () => {};
+  showBotTokens = showBotImage = () => {};
   banner = h("div");
-  botForm = bot && { file: bot.file, hash: bot.hash };
+  botForm = bot && { file: bot.file, hash: bot.hash, image: bot.image };
   if (!bot) {
     actions = h("div");
     $("editor").replaceChildren(banner, h("p", { className: "empty" },
@@ -1023,6 +1080,7 @@ function renderBotEditor() {
       h("button", { onclick: () => void attempt(() => exportBot(botAt(file) ?? bot)) }, "Export to SillyTavern…"),
       h("button", { className: "remove", title: "Remove", ariaLabel: "Remove", onclick: () => void attempt(() => removeBot(bot)) }, trashIcon())),
     h("div", { className: "title" }, field("Name", name)),
+    imageField(file),
     total, ...fields("main"), greetingFields(file), actions,
     h("details", { open: BOT_FIELDS.some((f) => f.group === "more" && botText(bot, f.key)) }, h("summary", {}, "More fields"), h("div", { className: "form" }, ...fields("more"))),
     h("div", { className: "path" }, `bots/${file}`)));
@@ -1547,6 +1605,17 @@ async function showHome() {
 }
 
 // --- Start ---
+
+// A file dropped by mistake must not replace the page.
+for (const type of ["dragover", "drop"] as const) document.addEventListener(type, (e) => { if (hasFiles(e)) e.preventDefault(); });
+document.addEventListener("dragover", (e) => {
+  $("editor").classList.toggle("dropping", hasFiles(e) && botForm !== undefined && tab === "bots" && !trashOpen && $("editor").contains(e.target as Node));
+});
+for (const type of ["dragleave", "drop"] as const) document.addEventListener(type, () => $("editor").classList.remove("dropping"));
+$("editor").addEventListener("drop", (e) => {
+  const file = botForm?.file, image = e.dataTransfer?.files[0];
+  if (file && image && tab === "bots" && !trashOpen) void attempt(() => setImage(file, image));
+});
 
 $("export-menu").replaceChildren(...EXPORTS.map((e) => h("button", {
   onclick: () => { $("export-menu").hidePopover(); void attempt(e.action); },

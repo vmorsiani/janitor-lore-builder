@@ -12,7 +12,7 @@ export type KnownIds = Record<string, { name: string; path?: string }>;
 export const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
 /** Writes then renames, so a reader never sees a half-written file. */
-export function writeAtomic(path: string, text: string) {
+export function writeAtomic(path: string, text: string | Uint8Array) {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp`;
   writeFileSync(tmp, text);

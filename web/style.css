@@ -98,6 +98,14 @@ aside { border-left: 1px solid var(--line); display: flex; flex-direction: colum
 .bot-label button { font-size: 12px; padding: 3px 9px; }
 .bot-label .mark { font-variant-numeric: tabular-nums; }
 .field > .hint { padding: 0; }
+.thumb { flex: none; width: 26px; height: 26px; border-radius: 50%; overflow: hidden; background: var(--soft); }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.avatar { display: flex; gap: 14px; align-items: flex-end; }
+.avatar > button { flex: none; width: 120px; height: 180px; padding: 8px; overflow: hidden; border-style: dashed; white-space: normal; color: var(--muted); font-size: 12px; }
+.avatar > button:has(img) { padding: 0; border-style: solid; }
+.avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.avatar .hint { padding: 0 0 6px; }
+#editor.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .greeting { display: flex; flex-direction: column; gap: 4px; }
 .nav-tools { display: flex; gap: 6px; margin-bottom: 12px; }
 .nav-tools input { min-width: 0; flex: 1; }

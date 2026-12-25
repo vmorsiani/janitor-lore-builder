@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { backUp, listBackups, restoreBackup } from "../core/backup.js";
-import { createBot, listBots, removeBot, restoreBot, saveBot } from "../core/bots.js";
+import { createBot, imagePath, listBots, removeBot, restoreBot, saveBot, setBotImage } from "../core/bots.js";
 import { ConflictError } from "../core/edit.js";
 import { build } from "../core/export.js";
+import { cleanPng, withCharacter } from "../core/png.js";
 import { exportBot } from "../core/sillytavern.js";
 import { listTrash } from "../core/trash.js";
 import { Universe } from "../core/universe.js";
@@ -72,4 +73,35 @@ test("the SillyTavern character has every field, and the lorebook only when aske
   assert.equal(full.data.character_book.name, "Saltmere");
   assert.deepEqual(full.data.character_book.entries.map((e: any) => [e.comment, e.keys, e.content]),
     JSON.parse(build(u).json!).map((e: any) => [e.name, e.key, e.content]));
+});
+
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const hidden = (png: Buffer) => { const at = png.indexOf("tEXtchara\0"); return at < 0 ? undefined : Buffer.from(png.toString("latin1", at + 10, at + 4 + png.readUInt32BE(at - 4)), "base64").toString("utf8"); };
+
+test("a bot with an image is exported as a PNG with the character inside, and only that one", () => {
+  const file = "odile-marsh.yaml", other = withCharacter(Buffer.from(PIXEL, "base64"), "someone else");
+  assert.equal(hidden(other), "someone else");
+  assert.equal(exportBot(u, file, true).png, undefined);
+  setBotImage(u, file, other.toString("base64"));
+  assert.equal(readFileSync(imagePath(u, file)).toString("base64"), PIXEL);
+  const { json, png } = exportBot(u, file, true);
+  assert.equal(png!.fileName, "Odile Marsh.png");
+  assert.equal(hidden(Buffer.from(png!.data, "base64")), json);
+  assert.equal(cleanPng(Buffer.from(png!.data, "base64")).toString("base64"), PIXEL);
+  assert.throws(() => setBotImage(u, file, Buffer.from("GIF89a").toString("base64")), /not a PNG/);
+  assert.throws(() => setBotImage(u, file, other.subarray(0, 60).toString("base64")), /damaged/);
+});
+
+test("the image of a bot follows it to the trash can and back, and is in the backups", () => {
+  const file = "odile-marsh.yaml", image = imagePath(u, file);
+  setBotImage(u, file, PIXEL);
+  const backup = backUp(u);
+  assert.ok(existsSync(join(backup, "bots", "odile-marsh.png")));
+  removeBot(u, file, bot(file).hash);
+  assert.ok(!existsSync(image));
+  assert.equal(listTrash(u).length, 1);
+  restoreBot(u, listTrash(u)[0]!.file);
+  assert.ok(bot(file).image);
+  setBotImage(u, file, null);
+  assert.equal(bot(file).image, undefined);
 });

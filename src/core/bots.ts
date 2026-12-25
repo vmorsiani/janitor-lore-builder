@@ -1,20 +1,27 @@
 /** The bots: the characters one chats with, in bots/<name>.yaml next to world/. They are never part of the lorebook. */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Document, isMap, parseDocument } from "yaml";
 import { BOT_FIELDS, GREETINGS } from "./bot-fields.js";
 import { compare, LoreError, type Meta, sameValue, slug } from "./card.js";
 import { ConflictError, moveFile, trashStamp } from "./edit.js";
 import { render } from "./export.js";
+import { cleanPng } from "./png.js";
 import { hash, type Universe, writeAtomic } from "./universe.js";
 
 /** `fields` has the name, those of BOT_FIELDS, the other greetings, and any field added by hand. */
-export interface Bot { file: string; hash: string; name: string; fields: Meta }
+export interface Bot {
+  file: string; hash: string; name: string; fields: Meta;
+  /** Changes with its image. Missing without one. */
+  image?: string;
+}
 
 const pathOf = (universe: Universe, file: string) => {
   if (!/^[^/\\\0:]+\.yaml$/.test(file) || file.startsWith(".")) throw new LoreError(`invalid bot file: ${file}`);
   return join(universe.bots, file);
 };
+/** The image of a bot is next to it: bots/<name>.png. */
+export const imagePath = (universe: Universe, file: string) => pathOf(universe, file).replace(/\.yaml$/, ".png");
 const isText = (v: unknown) => typeof v === "string";
 
 function parseDoc(text: string): Document {
@@ -38,7 +45,10 @@ export const botFiles = (universe: Universe) => !existsSync(universe.bots) ? []
 export function listBots(universe: Universe): { bots: Bot[]; invalid: { file: string; message: string }[] } {
   const bots: Bot[] = [], invalid: { file: string; message: string }[] = [];
   for (const file of botFiles(universe)) {
-    try { bots.push(parseBot(file, readFileSync(pathOf(universe, file), "utf8"))); }
+    try {
+      const image = statSync(imagePath(universe, file), { throwIfNoEntry: false });
+      bots.push({ ...parseBot(file, readFileSync(pathOf(universe, file), "utf8")), ...(image && { image: `${image.mtimeMs}-${image.size}` }) });
+    }
     catch (e) {
       if (!(e instanceof LoreError)) throw e;
       invalid.push({ file, message: e.message });
@@ -49,7 +59,7 @@ export function listBots(universe: Universe): { bots: Bot[]; invalid: { file: st
 
 function freeFile(universe: Universe, base: string): string {
   let free = `${base}.yaml`;
-  for (let n = 2; existsSync(join(universe.bots, free)); n++) free = `${base}-${n}.yaml`;
+  for (let n = 2; existsSync(join(universe.bots, free)) || existsSync(imagePath(universe, free)); n++) free = `${base}-${n}.yaml`;
   return free;
 }
 
@@ -106,10 +116,20 @@ export function saveBot(universe: Universe, file: string, expected: string, chan
   return hash(readFileSync(pathOf(universe, file), "utf8"));
 }
 
-/** Moves a bot to the trash can. */
+/** Sets the image of a bot, a PNG in base64, or removes it. Anything hidden in the image is left out. */
+export function setBotImage(universe: Universe, file: string, png: string | null) {
+  if (!existsSync(pathOf(universe, file))) throw new ConflictError(`${file} no longer exists`);
+  if (png === null) return rmSync(imagePath(universe, file), { force: true });
+  if (!isText(png)) throw new LoreError("Give the image as a PNG.");
+  writeAtomic(imagePath(universe, file), cleanPng(Buffer.from(png, "base64")));
+}
+
+/** Moves a bot to the trash can, with its image. */
 export function removeBot(universe: Universe, file: string, expected: string) {
   readUnchanged(universe, file, expected);
-  moveFile(pathOf(universe, file), join(universe.trash, trashStamp(), file));
+  const removal = join(universe.trash, trashStamp()), image = imagePath(universe, file);
+  moveFile(pathOf(universe, file), join(removal, file));
+  if (existsSync(image)) moveFile(image, join(removal, file.replace(/\.yaml$/, ".png")));
 }
 
 /** Puts a bot back from the trash can, under another file name if its own is taken. Returns its file. */
@@ -117,6 +137,8 @@ export function restoreBot(universe: Universe, file: string): string {
   const m = /^[^/\\]+\/([^/\\]+)\.yaml$/.exec(file), from = join(universe.trash, file);
   if (!m || m[0].startsWith(".") || !existsSync(from)) throw new LoreError("This bot is no longer in the trash can.");
   const target = freeFile(universe, m[1]!);
+  const image = from.replace(/\.yaml$/, ".png");
   moveFile(from, pathOf(universe, target));
+  if (existsSync(image)) moveFile(image, imagePath(universe, target));
   return target;
 }

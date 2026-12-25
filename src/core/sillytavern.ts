@@ -2,13 +2,15 @@
  * The export to SillyTavern: a "World Info" file. Its format has no documentation, so this follows its source code
  * (public/scripts/world-info.js, newWorldInfoEntryDefinition, version 1.20.1).
  */
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GREETINGS } from "./bot-fields.js";
-import { listBots } from "./bots.js";
+import { imagePath, listBots } from "./bots.js";
 import { type Card, DEFAULTS, LoreError, type Meta, sameValue, tokens } from "./card.js";
 import { isOn, ordered, toJson } from "./export.js";
 import { lint, type Problem } from "./lint.js";
 import { folderName, sillyTavernFile } from "./names.js";
+import { withCharacter } from "./png.js";
 import { type Universe, writeAtomic } from "./universe.js";
 
 export interface SillyTavernResult {
@@ -80,7 +82,10 @@ export function buildSillyTavern(universe: Universe, chain = false): SillyTavern
   return result;
 }
 
-export interface BotExport extends Omit<SillyTavernResult, "out"> {}
+export interface BotExport extends Omit<SillyTavernResult, "out"> {
+  /** For a bot with an image: that image with the character inside, in base64. */
+  png?: { fileName: string; data: string };
+}
 
 /** An entry as SillyTavern itself writes it inside a character (convertWorldInfoToCharacterBook). */
 function toBookEntry(e: Meta): Meta {
@@ -125,5 +130,6 @@ export function exportBot(universe: Universe, file: string, withLorebook: boolea
       ...(entries && { character_book: { name: universe.config().name, extensions: {}, entries: entries.map(toBookEntry) } }),
     },
   };
-  return { ...result, json: JSON.stringify(character, null, 2) + "\n" };
+  const json = JSON.stringify(character, null, 2) + "\n", image = bot.image && readFileSync(imagePath(universe, file));
+  return { ...result, json, ...(image && { png: { fileName: result.fileName.replace(/\.json$/, ".png"), data: withCharacter(image, json).toString("base64") } }) };
 }
