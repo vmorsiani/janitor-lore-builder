@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,6 +41,13 @@ test("preview takes the unsaved draft into account without writing it", async ()
   assert.deepEqual(preview.hits.map((h) => h.path), [path]);
   assert.equal(preview.open?.rendered, "Short.");
   assert.equal(universe.read(path), before);
+});
+
+test("the page shows the version", async () => {
+  const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+  const html = await (await fetch(`${base}/`)).text();
+  assert.ok(html.includes(`>v${version}</span>`));
+  assert.ok(!html.includes("{{"));
 });
 
 test("a request needs an existing world, and opening one makes it recent", async () => {

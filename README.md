@@ -15,6 +15,8 @@ No installation needed: get the zip for your system from the [latest release](ht
 
 Windows and macOS warn about it the first time, because the zips are not signed. `START-HERE.txt` explains what to click. Your worlds are kept in their own folders, so updating the tool does not touch them.
 
+Found a bug? [Open an issue](https://github.com/vmorsiani/janitor-lore-builder/issues) with the version, which is at the top right of the page and in the small window that starts the tool.
+
 ## Quick start for developers
 
 Requires Node.js 22 or later.

@@ -188,7 +188,9 @@ export function createLoreServer(recent = new RecentWorlds()) {
       "Content-Type": `${page[1]}; charset=utf-8`, "Cache-Control": "no-cache",
       "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
     });
-    res.end(readFileSync(page[0]));
+    const content = readFileSync(page[0]);
+    // Written by the server, so that a screenshot shows it even if the page itself is broken.
+    res.end(path === "/" ? content.toString().replace("{{version}}", version) : content);
   }
 
   const server = createServer((req, res) => {
@@ -225,7 +227,7 @@ export function start(universe: Universe | undefined, port: number, openBrowser:
   const recent = new RecentWorlds(), server = createLoreServer(recent);
   const root = universe?.root ?? recent.list()[0]?.root;
   const announce = (p: number) => {
-    console.log(`\n  Lore Builder: http://localhost:${p}\n${root ? `  World:        ${root}\n` : ""}`);
+    console.log(`\n  Lore Builder ${version}\n  Address: http://localhost:${p}\n${root ? `  World:   ${root}\n` : ""}`);
     if (openBrowser) openInBrowser(`http://localhost:${p}/${root ? `?world=${encodeURIComponent(root)}` : ""}`);
   };
   server.on("error", async (e: NodeJS.ErrnoException) => {
