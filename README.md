@@ -1,13 +1,21 @@
 # lore-builder
 
-Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown cards instead of one flat JSON file, with a local web editor.
+Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown cards instead of one flat JSON file, with a local web editor. This is an unofficial tool, not affiliated with JanitorAI.
+
+![The editor: the tree of cards on the left, the open card in the middle, the simulator and the checks on the right](docs/images/tree.png)
 
 - One readable file per entry, in a real tree: a faction can contain characters, a character items, a location other locations... JanitorAI only has a flat list
 - An editor with a card tree, live checks and a simulator that shows which entries a message triggers
 - Import and export of the JanitorAI JSON, keeping entry ids
 - No database and no account: it reads and writes your files, and only listens on your own machine
 
-This is an unofficial tool, not affiliated with JanitorAI.
+**Type a message to see which entries it triggers, and why:**
+
+![The simulator lists the entries triggered by a message, with the matching keys and their size in tokens](docs/images/simulator.png)
+
+**Edited the same card here and on JanitorAI? You choose what to keep:**
+
+![An import shows both versions of a text side by side, with the differences underlined](docs/images/import.png)
 
 ## Download
 

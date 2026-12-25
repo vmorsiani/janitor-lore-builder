@@ -1,6 +1,6 @@
 {
   "name": "lore-builder",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "license": "Beerware",
   "description": "Manage a JanitorAI lorebook as Markdown files, with a local web editor",
