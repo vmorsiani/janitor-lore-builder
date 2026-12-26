@@ -917,7 +917,7 @@ async function createBot(card?: CardView) {
   if (card && drafts.has(card.path)) return toast("Save or revert this card first");
   const name = h("input", { required: true, autofocus: true, value: card ? nameOf(card) : "" });
   await askUntilDone(card ? `Make a bot from ${nameOf(card)}` : "New bot", "Create", [
-    card && h("p", {}, "Its description starts with the text of this card. The card stays in the lorebook: turn it off if the model should not get the same text twice."),
+    card && h("p", {}, "Its description starts with the text of this card. The card stays in the world: the export of the bot to SillyTavern leaves it out, unless you choose otherwise. On JanitorAI, turn it off if the model should not get the same text twice."),
     field("Name", name),
   ], async () => {
     const { file } = await api<{ file: string }>("bot/create", { name: name.value, card: card?.path });
@@ -985,16 +985,31 @@ async function showNotes({ notKept, pronouns }: Pick<SillyTavernResult, "notKept
       " extension and turn on “JanitorAI: compatibility macros” in its settings. It needs SillyTavern 1.17 or later, with its Experimental Macro Engine turned on."));
 }
 
-/** The card about the same character as a bot: the one with its name, preferably a character. */
+/** The card about the same character as a bot: the one that remembers it, or else the one with its name, preferably a character. */
 function ownCardOf(bot: Bot): CardView | undefined {
-  const key = (name: string) => name.trim().toLowerCase(), same = state.cards.filter((c) => c.path !== WORLD_CARD && key(c.name) === key(botName(bot)) && withoutEmptyHeadings(c.body).trim());
-  return same.find((c) => isOfType(tagsOf(c), "character")) ?? same[0];
+  const cards = state.cards.filter((c) => c.path !== WORLD_CARD), same = cards.filter((c) => sameName(c.name, bot));
+  return cards.find((c) => Array.isArray(c.meta.bots) && c.meta.bots.includes(bot.file))
+    ?? same.find((c) => isOfType(tagsOf(c), "character")) ?? same[0];
+}
+const sameName = (name: string, bot: Bot) => name.trim().toLowerCase() === botName(bot).trim().toLowerCase();
+
+/** A copy made once, for the chats with the other bots. A card of the same name in the trash can is offered first. */
+async function makeCharacter(bot: Bot) {
+  if (botDrafts.has(bot.file)) return toast("Save or revert this bot first");
+  const name = botName(bot), old = state.trash.find((t) => t.kind === "card" && t.path !== WORLD_CARD && sameName(t.name, bot));
+  const how = !old ? "new" : await choose(`Make a character from ${name}`, [{ label: "Restore the card", value: "old" }, { label: "Make a new one", value: "new", className: "" }],
+    h("p", {}, `A card named ${old.name} is in the trash can. Restore it, or make a new one from the description of the bot?`));
+  if (!how) return;
+  const { path } = await api<{ path: string }>("bot/card", { file: bot.file, ...(how === "old" && { trashed: old!.file }) });
+  await refresh();
+  select(path);
+  toast(how === "old" ? `${name} is back in the world` : "Shorten it to what the others know about them, and add the keys that should bring it, such as a first name.");
 }
 
 async function exportBot(bot: Bot) {
   if (botDrafts.has(bot.file)) return toast("Save or revert this bot first");
   const lorebook = h("input", { type: "checkbox", checked: true }), { chain, content } = chainOption();
-  const own = ownCardOf(bot), leaveOut = h("input", { type: "checkbox", checked: true });
+  const card = ownCardOf(bot), own = card && withoutEmptyHeadings(card.body).trim() ? card : undefined, leaveOut = h("input", { type: "checkbox", checked: true });
   const lorebookOptions = h("div", {},
     own && h("label", { className: "checkbox" }, leaveOut, "Leave out this bot's own card"),
     own && h("p", { className: "hint" }, `On, the card ${own.name} is not in this lorebook, since the bot already says who the character is. It stays in your world, with the cards inside it, and in the lists. Turn it off if other bots use this lorebook too.`),
@@ -1131,7 +1146,7 @@ function renderBotEditor() {
       state.bots.length ? "Pick a bot on the left." : "No bot yet. Create one with New bot, or from a character card of the world."));
     return renderActions();
   }
-  const { file } = bot;
+  const { file } = bot, own = ownCardOf(bot);
   actions = h("div", { className: "actions" });
   const name = h("input", { value: botText(bot, "name"), oninput: () => changeBot(file, "name", name.value) });
   const total = h("p", { className: "hint" });
@@ -1139,6 +1154,8 @@ function renderBotEditor() {
   $("editor").replaceChildren(h("div", { className: "form" },
     banner,
     h("div", { className: "card-tools" },
+      own ? h("button", { onclick: () => select(own.path) }, "Open its card")
+        : h("button", { onclick: () => void attempt(() => makeCharacter(botAt(file) ?? bot)) }, "Make a character from this bot…"),
       h("button", { onclick: () => void attempt(() => exportBot(botAt(file) ?? bot)) }, "Export to SillyTavern…"),
       h("button", { className: "remove", title: "Remove", ariaLabel: "Remove", onclick: () => void attempt(() => removeBot(bot)) }, trashIcon())),
     h("div", { className: "title" }, field("Name", name)),
@@ -1681,7 +1698,7 @@ function renderMenu({ recent, deleted }: Pick<Home, "recent" | "deleted">) {
       h("h3", {}, state.name),
       item("Check world", checkWorld, problemSummary()), item("World settings…", worldSettings), item("Back up world", backUpWorld), item("Restore backup…", restoreWorld),
       item("Delete world…", deleteWorld),
-      item("Import JSON…", importWorld), ...EXPORTS.map((e) => item(`Export to ${e.label}`, e.action)),
+      item("Import JSON…", importWorld),
     ]),
     ...(!others.length ? [] : [h("h3", {}, "Recent worlds"), ...others.map((w) => {
       const button = item(w.name, () => openInPage(w.root));

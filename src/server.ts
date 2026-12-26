@@ -14,6 +14,7 @@ import { addMissingLists, addSection, applyEdit, ConflictError, createCard, crea
 import { type Config, DEFAULTS, deviceFilter } from "./core/config.js";
 import { build, ordered, render } from "./core/export.js";
 import { buildSillyTavern, exportBot } from "./core/sillytavern.js";
+import { cardFromBot } from "./core/bot-cards.js";
 import { acceptGone, idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
 import { lint } from "./core/lint.js";
@@ -155,13 +156,14 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
     "/api/empty-trash": (u) => { emptyTrash(u); return {}; },
     "/api/section/add": (u, b) => { addSection(u, b.dir); return {}; },
     "/api/section/remove": (u, b) => { removeSection(u, b.dir); return {}; },
-    "/api/create": (u, b) => ({ path: createCard(u, b) }),
+    "/api/create": (u, { name, to, type }) => ({ path: createCard(u, { name, to, type }) }),
     "/api/create/world": (u, b) => ({ path: createWorldCard(u, b.name) }),
     "/api/create/missing": (u, b) => ({ path: createMissingCard(u, b.path) }),
     "/api/build": (u, b) => build(u, b.acceptIds === true),
     "/api/build/sillytavern": (u, b) => buildSillyTavern(u, b.chain === true),
     "/api/import": (u, b) => importJson(u, b.data, { acceptIds: b.acceptIds === true, keep: b.keep, skipTrashed: b.skipTrashed === true }),
     "/api/bot/create": (u, b) => ({ file: createBot(u, b.name, b.card) }),
+    "/api/bot/card": (u, b) => ({ path: cardFromBot(u, b.file, typeof b.trashed === "string" ? b.trashed : undefined) }),
     "/api/bot/save": (u, b) => ({ hash: saveBot(u, b.file, b.hash, b.fields) }),
     "/api/bot/image": (u, b) => { setBotImage(u, b.file, b.png); return {}; },
     "/api/bot/remove": (u, b) => { removeBot(u, b.file, b.hash); return {}; },

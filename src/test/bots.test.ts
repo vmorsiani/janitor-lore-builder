@@ -6,13 +6,15 @@ import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { backUp, listBackups, restoreBackup } from "../core/backup.js";
 import { createBot, imagePath, listBots, removeBot, restoreBot, saveBot, setBotImage } from "../core/bots.js";
-import { ConflictError } from "../core/edit.js";
+import { cardFromBot } from "../core/bot-cards.js";
+import { lint } from "../core/lint.js";
+import { ConflictError, removeCard } from "../core/edit.js";
 import { build } from "../core/export.js";
 import { PERSONA_OUTLINE } from "../core/bot-fields.js";
 import { cleanPng, withCharacter } from "../core/png.js";
 import { buildSillyTavern, exportBot } from "../core/sillytavern.js";
 import { listTrash } from "../core/trash.js";
-import { Universe } from "../core/universe.js";
+import { hash, Universe } from "../core/universe.js";
 
 let dir: string, u: Universe;
 beforeEach(() => {
@@ -156,4 +158,24 @@ test("the recommended persona goes at the end of the creator's notes, without it
   saveBot(u, file, bot(file).hash, { creator_notes: "Best at night." });
   assert.equal(notes(), "Best at night.\n\n## Recommended persona\n\nName: Tess\nBackground:\nA cartographer.");
   assert.deepEqual([bot(file).fields.creator_notes, bot(file).fields.recommended_persona], ["Best at night.", persona]);
+});
+
+test("a character made from a bot joins the world, and both remember each other", () => {
+  const file = createBot(u, "Wren Ashby"), card = (path: string) => u.loadAll().find((c) => c.rel === path)!;
+  saveBot(u, file, bot(file).hash, { description: "{{char}} is Wren Ashby, 30. {{char}} is a diver. {{ CHAR }} owes {{user}} $& money.", scenario: "At sea.", character_note: "Slow." });
+  const path = cardFromBot(u, file);
+  assert.equal(path, "characters/wren-ashby.md");
+  assert.equal(card(path).text, "Wren Ashby, 30. Wren Ashby is a diver. Wren Ashby owes {{user}} $& money.");
+  assert.deepEqual([card(path).tags, card(path).keys, card(path).meta.bots], [["character"], ["Wren Ashby"], [file]]);
+  assert.ok(!build(u).json!.includes(file)); // the link stays here
+  assert.deepEqual(lint(u.loadAll(), u.config()).filter((p) => p.path === path), []);
+  assert.equal(cardFromBot(u, file), "characters/wren-ashby-2.md"); // nothing is replaced
+
+  const card2 = "characters/wren-ashby-2.md";
+  removeCard(u, card2, hash(u.read(card2)));
+  assert.equal(cardFromBot(u, "odile-marsh.yaml", listTrash(u)[0]!.file), card2);
+  assert.deepEqual(card(card2).meta.bots, [file, "odile-marsh.yaml"]);
+  const other = createBot(u, "Another Wren", path);
+  assert.deepEqual(card(path).meta.bots, [file, other]);
+  assert.throws(() => cardFromBot(u, "gone.yaml"), /no longer there/);
 });

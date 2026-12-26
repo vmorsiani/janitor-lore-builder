@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Document, isMap, parseDocument } from "yaml";
 import { BOT_FIELDS, GREETINGS } from "./bot-fields.js";
 import { compare, LoreError, type Meta, sameValue, slug } from "./card.js";
-import { ConflictError, moveFile, trashStamp } from "./edit.js";
+import { ConflictError, linkToBot, moveFile, trashStamp } from "./edit.js";
 import { render } from "./export.js";
 import { cleanPng } from "./png.js";
 import { hash, type Universe, writeAtomic } from "./universe.js";
@@ -77,7 +77,7 @@ function checkName(name: unknown): string {
   return (name as string).trim();
 }
 
-/** Creates a bot. With `card`, its description starts as the text of that card, which stays in the lorebook. Returns its file. */
+/** Creates a bot. With `card`, its description starts as the text of that card, which stays in the lorebook and remembers the bot. Returns its file. */
 export function createBot(universe: Universe, name: string, card?: string): string {
   const fields: Meta = { name: checkName(name) };
   if (card !== undefined) {
@@ -87,6 +87,7 @@ export function createBot(universe: Universe, name: string, card?: string): stri
   }
   const file = freeFile(universe, slug(fields.name as string));
   write(universe, file, new Document(fields) as unknown as Document, fields);
+  if (card !== undefined) linkToBot(universe, card, file);
   return file;
 }
 

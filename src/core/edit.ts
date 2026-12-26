@@ -224,9 +224,9 @@ function createAt(universe: Universe, rel: string, name: string, body: string, t
 }
 
 /** Creates a card without a text and returns its path. */
-export function createCard(universe: Universe, { name, to, type }: NewCard): string {
+export function createCard(universe: Universe, { name, to, type, file }: NewCard & { file?: string }): string {
   const isSection = !isCardPath(to) && !to.startsWith("_");
-  return createAt(universe, `${folderFor(universe, to)}/${slug(name)}.md`, name, "", isSection ? to : type);
+  return createAt(universe, file ?? `${folderFor(universe, to)}/${slug(name)}.md`, name, "", isSection ? to : type);
 }
 
 const worldText = (name: string) => `World: ${name.trim()}\n\nLocations:\n${listOf("location")}`;
@@ -262,4 +262,13 @@ export function sections(universe: Universe): string[] {
   const found = !existsSync(universe.world) ? [] : readdirSync(universe.world, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !/^[_.]/.test(d.name)).map((d) => d.name);
   return [...new Set([CHARACTERS, LOCATIONS, ...found])].sort();
+}
+
+/** The files of the bots about the same character as a card. */
+export const botsOf = (meta: Meta): string[] => (Array.isArray(meta.bots) ? meta.bots.map(String) : []);
+
+/** Remembers in a card that a bot is about the same character. */
+export function linkToBot(universe: Universe, rel: string, bot: string) {
+  const { meta, body } = parseCard(rel, universe.read(rel)), bots = botsOf(meta);
+  if (!bots.includes(bot)) universe.save(new Card(rel, { ...meta, bots: [...bots, bot] }, body));
 }

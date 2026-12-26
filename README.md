@@ -51,7 +51,7 @@ The same tool from the command line:
 
 ## The editor
 
-The first time, choose **Create new world** or **Open existing world**. **Explore the demo world** opens a small finished world, to see what the tool does: it is your own copy, in `world-builder/Saltmere demo` in your home folder, so try anything. Delete that folder to start the demo again. Later, the last world opens by itself. The menu under the world's name, at the top left, has everything else: new and recent worlds, a full check, the settings, import and copy.
+The first time, choose **Create new world** or **Open existing world**. **Explore the demo world** opens a small finished world, to see what the tool does: it is your own copy, in `world-builder/Saltmere demo` in your home folder, so try anything. Delete that folder to start the demo again. Later, the last world opens by itself. The menu under the world's name, at the top left, has everything else: new and recent worlds, a full check, the settings, the backups and the import.
 
 To start from an existing lorebook, create a world, then use **Import JSON**: paste the JSON from JanitorAI's `<>` view, or load a file. Each card goes to the section of its type, which is its JanitorAI tag. Cards without a tag arrive in the inbox, at the bottom of the tree. Then drag the cards into each other to build your tree. Texts and ids are not changed, except that a card gets an automatic list of what is inside it at the end, `{{children}}`, as soon as there is something. If its text already listed it by hand, remove that part.
 
@@ -88,12 +88,13 @@ The **Bots** tab, above the filter, holds the characters you chat with. A bot is
 
 - The fields have the names that SillyTavern gives them, each with its size in tokens and a **Copy** button. The total at the top is what every message costs.
 - **Make a bot from this card**, on a character card, starts the description with the text of that card.
+- **Make a character from this bot** does the opposite: the character joins the world, for your chats with the other bots. The new card gets the name and the description of the bot, once: shorten it to what the others know about them, and add its keys. Later changes on one side do not reach the other.
 - **Character's Note** is for what the model must keep in mind in a long chat, such as the pace, or when to stop and let you answer. SillyTavern puts it again near the latest messages at every reply. **Insert a starter note** gives one that suits most bots, to adapt. It is `character_note` in the file.
 - **Recommended persona** tells people who the bot is written for, if you want: they are free to play someone else. **Insert an outline** gives lines to fill in, and those left empty are not exported. The export to SillyTavern adds it at the end of the Creator's Notes, which people see and the model does not get. It is `recommended_persona` in the file.
 - Drop an image on the bot, PNG, JPEG or WebP, to make it its avatar.
 - **Export to SillyTavern** makes a character file, with the lorebook inside if you want: a PNG to drag onto the SillyTavern page, or a JSON if the bot has no image. Anyone who gets the file can read all that is inside. SillyTavern then offers to import that lorebook when you open the character.
 - **To update a bot that is already in SillyTavern**, and keep its chats, open the character there and choose **More… > Replace / Update > Replace with File**. Then choose **Import Card Lore** in the same menu: until then, the character has no lorebook. What you changed in this character in SillyTavern is lost.
-- **Leave out this bot's own card**, in that export, is on by default when a card has the same name as the bot: the description of the bot already says who the character is, so their card would only repeat it. The card stays in the world, and those inside it are still exported. This lorebook is then named after the bot too, so that SillyTavern does not replace the whole world with it.
+- **Leave out this bot's own card**, in that export, is on by default when there is a card about the same character: one made from the bot, or that the bot was made from, even if you rename them, or else one with the same name: the description of the bot already says who the character is, so their card would only repeat it. The card stays in the world, and those inside it are still exported. This lorebook is then named after the bot too, so that SillyTavern does not replace the whole world with it.
 
 Bots are included in the backups, and a removed one goes to the trash can.
 
@@ -150,6 +151,7 @@ One Markdown file is one entry: a YAML header, then the text sent to the model.
 | `order` | position in the lorebook (becomes `priority` and `insertion_order`); without it, last |
 | `secondary` + `logic` | secondary keys: `and_any`, `not_any`, `and_all`, `not_all` |
 | `tags` | the first one is its type; implied by the section folder at any depth, only needed when different |
+| `bots` | the files of the bots about the same character; not exported |
 | `id` | assigned by JanitorAI and added by `import`; never write or change it |
 
 Other JanitorAI fields (`probability`, `constant`, `enabled`, `activationScript`...) can be added as they are when they differ from the default.

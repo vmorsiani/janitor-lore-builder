@@ -26,7 +26,7 @@ export type Logic = (typeof LOGIC)[number];
 
 /** Card fields, on top of those in DEFAULTS. */
 export const FRIENDLY = ["name", "id", "order", "rank", "keys", "secondary", "logic", "tags", "summary",
-  "priority", "insertion_order", "keysRaw", "keysecondaryRaw", "janitor"];
+  "priority", "insertion_order", "keysRaw", "keysecondaryRaw", "janitor", "bots"];
 
 export const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
