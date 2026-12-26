@@ -16,7 +16,7 @@ function isNamed(term: string, isKey: boolean, found: string, before: string): b
   if (term.toLowerCase() === term.toUpperCase()) return true; // a script without capitals
   if (term.includes(" ") && (!isKey || hasCapital(term))) return true;
   if (!isKey) return !hasCapital(term) || startsWithCapital(found);
-  // A key like "ferryman" or "Coffee" is often an everyday word. As a name, it has a capital in the middle of a sentence.
+  // A key like "ferryman" or "Lamp" is often an everyday word. As a name, it has a capital in the middle of a sentence.
   return startsWithCapital(found) && !startsSentence(before);
 }
 
