@@ -184,6 +184,10 @@ button.help[aria-expanded="true"] { background: var(--soft); border-color: var(-
 .path { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .count { float: right; font-variant-numeric: tabular-nums; }
 .count.over { color: var(--error); font-weight: 600; }
+.warning { color: var(--warning); font-size: 12px; }
+.extras { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin: 0; }
+.extras > div + div { margin-top: 10px; }
+.extras p { margin: 2px 0 0; }
 .checkbox { display: flex; gap: 6px; align-items: center; }
 details { border-top: 1px solid var(--line); padding-top: 10px; }
 summary { cursor: pointer; }

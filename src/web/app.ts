@@ -1,5 +1,5 @@
 import type { CardView, Home, Preview, State, ToolSettings } from "../api.js";
-import type { AiContext } from "../core/ai.js";
+import type { AiContext, Suggestion } from "../core/ai.js";
 import type { Meta } from "../core/card.js";
 import { BOT_FIELDS, type BotField, filledPersona, GREETINGS, PERSONA } from "../core/bot-fields.js";
 import type { Bot } from "../core/bots.js";
@@ -1762,6 +1762,21 @@ async function writeWithAi(card: CardView) {
     h("div", { className: "version" }, h("div", { className: "bot-label" }, h("label", { htmlFor: suggestion.id }, "Suggestion, which you can edit"), size), suggestion));
   const write = h("button", { className: "primary push" }, "Write"), use = h("button", { type: "button", className: "primary push", hidden: true }, "Use this");
   const cancel = h("button", { type: "button" }, "Cancel");
+  // What goes with the text. Only what is ticked is taken, and it stays there for another try.
+  const extras = h("fieldset", { className: "extras", hidden: true });
+  const ticked = (kind: string) => [...extras.querySelectorAll<HTMLInputElement>(`input[name=${kind}]:checked`)];
+  const extra = (kind: string, text: string, warning?: string) => h("label", { className: "checkbox" }, h("input", { type: "checkbox", name: kind, value: text }), text,
+    warning && h("span", { className: "warning" }, `⚠ ${warning}`));
+  const showExtras = ({ summary, keys }: Suggestion) => {
+    const kept = (kind: string) => ticked(kind).map((input) => input.parentElement!), oldSummary = kept("summary"), oldKeys = kept("key");
+    const had = new Set(ticked("key").map((input) => input.value.toLowerCase()));
+    const summaries = oldSummary.length ? oldSummary : summary && isListed(current(card)) ? [extra("summary", summary)] : [];
+    const words = [...oldKeys, ...keys.filter((k) => !had.has(k.key.toLowerCase())).map((k) => extra("key", k.key, k.warning))], now = value(current(card), "summary");
+    extras.replaceChildren(h("legend", {}, "Tick what you also want"),
+      ...(summaries.length ? [h("div", {}, h("span", { className: "name" }, "Short description"), ...summaries, now ? h("p", { className: "hint" }, `It replaces: ${String(now)}`) : "")] : []),
+      ...(words.length ? [h("div", {}, h("span", { className: "name" }, "New keys, added to those of the card"), ...words)] : []));
+    extras.hidden = !summaries.length && !words.length;
+  };
   let running: AbortController | undefined;
 
   const close = () => { running?.abort(); dismiss = () => {}; dialog.classList.remove("wide"); dialog.close(); };
@@ -1772,14 +1787,18 @@ async function writeWithAi(card: CardView) {
   use.onclick = () => {
     const now = cardAt(path);
     if (!now) { error.textContent = "This card is no longer there. Copy the suggestion if you want to keep it."; return; }
+    const [summary] = ticked("summary"), keys = ((value(now, "keys") as unknown[] | null) ?? []).map(String);
+    const added = ticked("key").map((input) => input.value).filter((k) => !keys.some((old) => old.toLowerCase() === k.toLowerCase()));
     close();
+    if (summary) change(now, "summary", summary.value);
+    if (added.length) change(now, "keys", [...keys, ...added]);
     changeBody(now, suggestion.value.trim());
     if (openPath === path) renderEditor();
-    toast("It is in the text, not saved yet. Save to keep it, or Revert to go back.");
+    toast("It is in the card, not saved yet. Save to keep it, or Revert to go back.");
   };
   const show = () => {
     const busy = running !== undefined, again = !versions.hidden;
-    idea.disabled = suggestion.disabled = write.disabled = use.disabled = busy;
+    idea.disabled = suggestion.disabled = extras.disabled = write.disabled = use.disabled = busy;
     write.textContent = busy ? "Writing…" : again ? "Try again" : "Write";
     write.className = again ? "" : "primary push";
     use.hidden = !again;
@@ -1790,12 +1809,13 @@ async function writeWithAi(card: CardView) {
     error.textContent = note.textContent = "";
     show();
     try {
-      const result = await api<{ text: string; cut: boolean; outside: boolean }>("ai/suggest", { path, edit, idea: idea.value }, mine.signal);
+      const result = await api<Suggestion>("ai/suggest", { path, edit, idea: idea.value }, mine.signal);
       suggestion.value = result.text;
       versions.hidden = false;
       dialog.classList.add("wide");
       note.textContent = result.cut ? "The answer was cut before its end. Try again, or finish it yourself."
         : result.outside ? "The model left some text outside the sections. Try again, or move it yourself." : "";
+      showExtras(result);
       countSize();
     } catch (e) {
       if (!mine.signal.aborted) error.textContent = e instanceof TypeError ? "Lore Builder does not answer. Is it still running?" : (e as Error).message;
@@ -1807,7 +1827,7 @@ async function writeWithAi(card: CardView) {
     h("h2", {}, `Write ${nameOf(card)} with AI`),
     field(isEmpty ? "Your idea" : "What to change", idea),
     h("details", {}, h("summary", {}, `Sent to your AI provider: what you write above, and ${listed(context.names)} (~${context.tokens} tokens)`), h("pre", {}, context.text)),
-    versions, note, error,
+    versions, extras, note, error,
     h("div", { className: "actions" }, use, write, cancel)));
   dialog.showModal();
 }

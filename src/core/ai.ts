@@ -6,6 +6,7 @@ import { type Card, LoreError, tokens } from "./card.js";
 import { applyEdit, type Edit } from "./edit.js";
 import { isGenerated, listsOf, parentsOf, render } from "./export.js";
 import { addList, beforeHeadings, headingsToFill, LIST, typeOf, withHeadings, withoutEmptyHeadings } from "./sections.js";
+import { matches } from "./sim.js";
 import type { Universe } from "./universe.js";
 
 export const OPENROUTER = "https://openrouter.ai/api/v1";
@@ -152,7 +153,7 @@ export function aiContext(universe: Universe, path: string, edit?: Edit): AiCont
   return { names: [card.name, ...around.map((c) => c.name).reverse()], text, tokens: tokens(text) };
 }
 
-const instructions = (limit: number) => `You write entries of a lorebook for roleplay. An entry is given to a chat model when one of its keys comes up in the chat, so that it knows this part of the world.
+const instructions = (limit: number, withKeys: boolean) => `You write entries of a lorebook for roleplay. An entry is given to a chat model when one of its keys comes up in the chat, so that it knows this part of the world.
 
 - Write facts that help to play: what it is, what makes it particular, what one can notice. Be concrete, and avoid clichés.
 - Agree with the other entries. They are only context: do not repeat them.
@@ -162,19 +163,70 @@ const instructions = (limit: number) => `You write entries of a lorebook for rol
 - If sections are given, write under every one of them, with its heading exactly as given, such as "## Name", and without its description. Nothing goes before the first heading or outside the sections: move what the current text has there into the section it belongs to. Do not say the same thing in two sections.
 - If no sections are given, keep the form of the current text, with its headings if it has some.
 - Keep every {{…}} exactly as it is, on its own line if it is on its own line. Never write what {{user}} does, says or feels.
-- Reply with the new text of the entry only: no title, no comment, no code block.`;
+- If the request is not about the text, give the current text back as it is.
 
-/** Asks for a text for a card. It is only a suggestion: nothing is written. */
-export async function suggestText(universe: Universe, settings: AiSettings, { path, edit, idea }: { path: string; edit?: Edit; idea: string }, signal?: AbortSignal) {
+Reply in this form, without a title, a comment or a code block:
+<text>
+the new text of the entry
+</text>${withKeys ? `
+<short>its short description, for a list of entries: one line of at most 12 words, without its name, in the language of the text</short>
+<keys>
+up to 5 new keys, one per line
+</keys>
+
+A key is a word or a name that someone would write in the chat when they talk about this entry. Only a whole word counts, in any case. Give what the current keys miss: a shorter name, a nickname, another spelling, what people of the world call it. A key must not come up when they talk about something else. If you give an everyday word all the same, end its line with " !". Leave <keys> empty if the current keys are enough.` : ""}`;
+
+export interface SuggestedKey { key: string; /** Why it may trigger too often. */ warning?: string }
+export interface Suggestion {
+  text: string;
+  /** The answer reached the limit before the end of the text. */
+  cut: boolean;
+  /** Some of the text is not in the sections of the card. */
+  outside: boolean;
+  /** Another short description, if there is one. */
+  summary?: string;
+  /** Keys that the card does not have. */
+  keys: SuggestedKey[];
+}
+
+/** How many other cards a word comes up in before it is too common. */
+const COMMON = 3;
+
+function suggestedKeys(lines: string, card: Card, cards: Card[], generic: Set<string>): SuggestedKey[] {
+  const seen = new Set(card.keys.map((k) => k.toLowerCase())), others = cards.filter((c) => c !== card && !c.isDraft), found: SuggestedKey[] = [];
+  for (const line of lines.split(/[\n,]/)) {
+    const [, word = "", mark] = /^\s*(?:[-*•]\s+)?["“'`]?(.*?)["”'`]?\s*(!)?\s*$/.exec(line)!, key = word.trim(), low = key.toLowerCase();
+    if (!key || key.length > 60 || /^\/|[<>{}]/.test(key) || seen.has(low)) continue;
+    seen.add(low);
+    const owners = others.filter((c) => c.keys.some((k) => k.toLowerCase() === low)), uses = others.filter((c) => matches(key, c.text, card)).length;
+    const warning = generic.has(low) ? "too common in this world, by its settings"
+      : owners.length ? `also a key of ${owners.map((c) => c.name).join(", ")}`
+      : uses >= COMMON ? `it comes up in ${uses} other cards`
+      : mark ? "an everyday word, it may trigger too often" : undefined;
+    found.push({ key, ...(warning && { warning }) });
+  }
+  return found.slice(0, 8);
+}
+
+/** Asks for a text for a card, with a short description and keys. It is only a suggestion: nothing is written. */
+export async function suggestText(universe: Universe, settings: AiSettings, { path, edit, idea }: { path: string; edit?: Edit; idea: string }, signal?: AbortSignal): Promise<Suggestion> {
   if (typeof idea !== "string" || !idea.trim()) throw new LoreError("Say what you want first.");
-  const { card } = cardsFor(universe, path, edit), headings = card.isWorld ? [] : headingsToFill(card.body, card.tags), context = aiContext(universe, path, edit);
+  const { card, cards } = cardsFor(universe, path, edit), config = universe.config(), headings = card.isWorld ? [] : headingsToFill(card.body, card.tags), context = aiContext(universe, path, edit);
   const { text, cut } = await complete(settings, [
-    { role: "system", content: instructions(universe.config().maxTokens) },
+    { role: "system", content: instructions(config.maxTokens, !card.isWorld) },
     { role: "user", content: `${context.text}\n\nThe request:\n${idea.trim()}` },
   ], signal);
-  const fenced = /^```\w*\n([\s\S]*?)\n```$/.exec(text)?.[1] ?? text;
+  const answer = /^```\w*\n([\s\S]*?)\n```$/.exec(text)?.[1] ?? text;
+  const part = (name: string) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "i").exec(answer)?.[1]?.trim();
+  // Some models forget the form: then everything before the other parts is the text.
+  const whole = part("text"), fenced = whole ?? answer.replace(/<(short|keys)>[\s\S]*/i, "").replace(/<\/?text>/gi, "").trim();
+  const summary = card.isWorld ? undefined : part("short")?.replace(/\s+/g, " ");
   // A list that the model forgot would take the cards inside out of the text.
   const lost = [...new Set(card.body.match(new RegExp(LIST, "gi")) ?? [])].filter((list) => !fenced.includes(list));
-  const written = withoutEmptyHeadings(withHeadings(fenced.trim(), headings));
-  return { text: lost.reduce((all, list) => addList(all, list), written), cut, outside: headings.length > 0 && beforeHeadings(written) !== "" };
+  const written = withoutEmptyHeadings(withHeadings(fenced, headings));
+  return {
+    text: lost.reduce((all, list) => addList(all, list), written), cut: cut && !whole, outside: headings.length > 0 && beforeHeadings(written) !== "",
+    ...(summary && summary !== card.summary && { summary }),
+    keys: card.isWorld ? [] : suggestedKeys(part("keys") ?? "", card, cards, config.genericKeys),
+  };
 }

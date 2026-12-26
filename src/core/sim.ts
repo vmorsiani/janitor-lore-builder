@@ -14,7 +14,8 @@ export interface SimHit {
   scripted: boolean;
 }
 
-function matches(key: string, text: string, card: Card): boolean {
+/** Whether a key of the card comes up in a text. */
+export function matches(key: string, text: string, card: Card): boolean {
   let pattern = key.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
   if (card.meta.matchWholeWords ?? true) pattern = `(?<![\\p{L}\\p{N}_])${pattern}(?![\\p{L}\\p{N}_])`;
   return new RegExp(pattern, card.meta.case_sensitive ? "u" : "iu").test(text);
