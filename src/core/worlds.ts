@@ -7,6 +7,7 @@ import { parseDocument, stringify } from "yaml";
 import { botFiles } from "./bots.js";
 import { LoreError } from "./card.js";
 import { createWorldCard } from "./edit.js";
+import { languageIn } from "./languages.js";
 import { settingsFolder } from "./settings-folder.js";
 import { Universe, writeAtomic } from "./universe.js";
 import { LAYOUT } from "./upgrade.js";
@@ -26,7 +27,7 @@ export interface DeletedWorld {
 }
 
 /** Without `maxTokens`, the world follows the limit of the tool. */
-export interface Settings { name: string; maxTokens: number | null; genericKeys: string[] }
+export interface Settings { name: string; maxTokens: number | null; genericKeys: string[]; /** Empty: AI follows the language of the card. */ language?: string }
 
 const worldFile = (name: string) => `${stringify({ name }).trimEnd()}
 # Words too common in this world to be used as a key or an exclusion
@@ -90,16 +91,19 @@ export function openDemo(folder = defaultFolder()): string {
 }
 
 /** Changes world.yaml, keeping its comments and any other field. */
-export function saveSettings(universe: Universe, { name, maxTokens, genericKeys }: Settings) {
+export function saveSettings(universe: Universe, { name, maxTokens, genericKeys, language }: Settings) {
   if (typeof name !== "string" || !name.trim()) throw new LoreError("Give the world a name.");
   if (maxTokens !== null && (!Number.isInteger(maxTokens) || maxTokens < 1)) throw new LoreError("The token limit must be a whole number above 0.");
   if (!Array.isArray(genericKeys) || genericKeys.some((k) => typeof k !== "string")) throw new LoreError("Invalid generic keys.");
+  if (language && !languageIn(language)) throw new LoreError("Give the language by its name only, such as French.");
   universe.config(); // refuses to touch an unreadable file
   const doc = parseDocument(readFileSync(universe.settings, "utf8"));
   if (!doc.contents) doc.contents = doc.createNode({}) as never;
   doc.set("name", name.trim());
   if (maxTokens === null) doc.delete("max_tokens");
   else doc.set("max_tokens", maxTokens);
+  if (language) doc.set("language", languageIn(language));
+  else if (language !== undefined) doc.delete("language");
   doc.set("generic_keys", doc.createNode(genericKeys, { flow: true }));
   writeAtomic(universe.settings, doc.toString({ lineWidth: 0 }));
 }

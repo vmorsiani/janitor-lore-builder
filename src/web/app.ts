@@ -12,6 +12,7 @@ import type { Change, PublishOptions, PublishPlan, PublishResult } from "../core
 import type { BotExport, SillyTavernResult } from "../core/sillytavern.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import { folderName, janitorFile, sillyTavernFile } from "../core/names.js";
+import { LANGUAGES } from "../core/languages.js";
 import { mentionFinder, replaceName } from "../core/mentions.js";
 import { addHeadings, beforeHeadings, CHARACTERS, headingsFor, headingsIn, headingsToFill, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag, withoutEmptyHeadings } from "../core/sections.js";
 import type { Trashed } from "../core/trash.js";
@@ -1708,20 +1709,40 @@ async function getWorld() {
   });
 }
 
+/** A list of languages where another one can be typed. `value` is empty for Auto. */
+function languageInput(label: string, now = "") {
+  const OTHER = "other…", known = LANGUAGES.includes(now) || !now ? LANGUAGES : [now, ...LANGUAGES];
+  const list = h("select", {}, h("option", { value: "" }, "Auto"), ...known.map((l) => h("option", { value: l }, l)), h("option", { value: OTHER }, "Other…"));
+  const typed = h("input", { placeholder: "Its name, such as Swedish", ariaLabel: "Other language", hidden: true });
+  list.value = now;
+  list.onchange = () => {
+    typed.hidden = list.value !== OTHER;
+    typed.required = !typed.hidden;
+    if (!typed.hidden) typed.focus();
+  };
+  return {
+    element: h("div", { className: "field" }, field(label, list), typed),
+    value: () => (list.value === OTHER ? typed.value.trim() : list.value),
+    disable: (off: boolean) => { list.disabled = typed.disabled = off; },
+  };
+}
+
 async function worldSettings() {
   const name = h("input", { required: true, value: state.name });
   const limit = h("input", { type: "number", min: "1", value: String(state.ownMaxTokens ?? ""), placeholder: `${state.defaultMaxTokens}, the limit of Settings` });
   const repo = h("input", { value: state.git.ownRepo, spellcheck: false, placeholder: state.git.ownRepo ? "" : state.git.repo || "https://github.com/name/repo" });
   const generic = h("textarea", { rows: 3, value: state.genericKeys.join(", ") });
+  const language = languageInput("Language AI writes in", state.language);
   await askUntilDone("World settings", "Save", [
     field("World name (its World card keeps its own name)", name),
     field("Limit for a card, in tokens. Empty: the one of Settings", limit),
     field("Words too common to be a key, separated by commas", generic),
+    h("div", { className: "field" }, language.element, h("p", { className: "hint" }, "Choose the one you chat in: the keys only work in that language. Auto follows the text of the card, or else what you ask, then the world.")),
     state.ai.canSetUp && field("Its own git repo, to publish it alone. Empty: the one of Settings", repo),
   ], async () => {
     const genericKeys = [...new Set(generic.value.split(",").map((k) => k.trim()).filter(Boolean))];
     if (state.ai.canSetUp) await api("publish/repo", { repo: repo.value });
-    await api("settings", { name: name.value, maxTokens: limit.value === "" ? null : limit.valueAsNumber, genericKeys });
+    await api("settings", { name: name.value, maxTokens: limit.value === "" ? null : limit.valueAsNumber, genericKeys, language: language.value() });
     await refresh();
   });
 }
@@ -1979,7 +2000,7 @@ async function writeWithAi(card: CardView) {
   const { path } = card, text = bodyOf(card), isEmpty = !withoutEmptyHeadings(text).trim();
   // As with "Insert sections": those of its type that it does not have yet are written too.
   const hasSections = path !== WORLD_CARD && headingsToFill(text, tagsOf(card)).length > 0, toSort = hasSections && beforeHeadings(text) !== "";
-  const organize = h("input", { type: "checkbox", checked: hasSections });
+  const organize = h("input", { type: "checkbox", checked: hasSections }), language = languageInput("Language", state.language);
   const draft = drafts.get(path), edit = draft && { fields: draft.fields, body: draft.body };
   let idea: HTMLTextAreaElement | undefined;
   const contextNow = () => api<AiContext>("ai/context", { path, edit, idea: idea?.value, sections: organize.checked });
@@ -2051,6 +2072,7 @@ async function writeWithAi(card: CardView) {
   const show = () => {
     const busy = running !== undefined, again = !versions.hidden;
     box.disabled = organize.disabled = suggestion.disabled = extras.disabled = write.disabled = use.disabled = busy;
+    language.disable(busy);
     write.textContent = busy ? "Writing…" : again ? "Try again" : "Write";
     write.className = again ? "" : "primary push";
     use.hidden = !again;
@@ -2061,7 +2083,7 @@ async function writeWithAi(card: CardView) {
     error.textContent = note.textContent = "";
     show();
     try {
-      const result = await api<Suggestion>("ai/suggest", { path, edit, idea: box.value, sections: organize.checked }, mine.signal);
+      const result = await api<Suggestion>("ai/suggest", { path, edit, idea: box.value, sections: organize.checked, language: language.value() }, mine.signal);
       suggestion.value = result.text;
       versions.hidden = false;
       dialog.classList.add("wide");
@@ -2080,6 +2102,7 @@ async function writeWithAi(card: CardView) {
     h("h2", {}, `Write ${nameOf(card)} with AI`),
     field(isEmpty ? "Your idea" : "What to change", box),
     hasSections && h("label", { className: "checkbox" }, organize, "Organize into sections"),
+    language.element,
     h("details", {}, sentSize, sent),
     versions, extras, note, error,
     h("div", { className: "actions" }, use, write, cancel)));

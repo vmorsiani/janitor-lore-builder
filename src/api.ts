@@ -43,6 +43,8 @@ export interface State {
   ownMaxTokens?: number;
   defaultMaxTokens: number;
   genericKeys: string[];
+  /** The language AI writes in, in this world. Missing: it follows the card. */
+  language?: string;
   cards: CardView[];
   invalid: { path: string; message: string }[];
   /** The folders of the sections. */

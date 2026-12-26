@@ -104,6 +104,8 @@ Bots are included in the backups, and a removed one goes to the trash can.
 
 Optional: without it, nothing changes and no text leaves your computer. **Write with AI**, at the top of a card, drafts its text from an idea in one sentence, or changes the text that is there. A character or a location is written in sections, such as Overview and Atmosphere: untick **Organize into sections** to keep plain text. It also proposes a short description and more keys, with a warning on those that may trigger too often: tick the ones you want. The suggestion is shown next to the current text. You can edit it, ask again, or take it with **Use this**, which puts it in the form. As with any change, it is only in the file once you **Save**.
 
+**Language**, in **World settings…**, is the one AI writes in, for the text, the short description and the keys. The same list in **Write with AI** changes it for one card. **Auto** follows the text of the card, or else what you ask, and the rest of the world last. With another choice, a text in another language is translated. The headings of the sections stay in English, because the editor recognizes them. A bot can read cards in one language and answer in another, but a key only works in the language of the chat: choose the one you chat in.
+
 To set it up, open **Settings…** in the menu at the top left, then **AI**:
 
 - **Provider**: [OpenRouter](https://openrouter.ai), which gives access to many models with one key, some of them free. Or any other one that speaks the format of OpenAI, including a model on your own computer, with Ollama (`http://localhost:11434/v1`) or LM Studio (`http://localhost:1234/v1`).

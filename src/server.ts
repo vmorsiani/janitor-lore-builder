@@ -39,6 +39,7 @@ const STATIC: Record<string, [file: string, type: string]> = {
   "/core/tree.js": [join(LIB, "core", "tree.js"), "text/javascript"],
   "/core/bot-fields.js": [join(LIB, "core", "bot-fields.js"), "text/javascript"],
   "/core/mentions.js": [join(LIB, "core", "mentions.js"), "text/javascript"],
+  "/core/languages.js": [join(LIB, "core", "languages.js"), "text/javascript"],
   "/core/names.js": [join(LIB, "core", "names.js"), "text/javascript"],
 };
 const { version } = JSON.parse(readFileSync(join(LIB, "..", "package.json"), "utf8")) as { version: string };
@@ -58,8 +59,8 @@ function state(universe: Universe): Omit<State, "ai" | "git"> {
     }
   }
   const { bots, invalid: invalidBots } = listBots(universe);
-  const { name, maxTokens, ownMaxTokens, genericKeys } = universe.config();
-  return { name, root: universe.root, maxTokens, ...(ownMaxTokens !== undefined && { ownMaxTokens }), defaultMaxTokens: Universe.defaultMaxTokens, genericKeys: [...genericKeys], cards, invalid, sections: sections(universe), trash: listTrash(universe), bots, invalidBots };
+  const { name, maxTokens, ownMaxTokens, genericKeys, language } = universe.config();
+  return { name, root: universe.root, maxTokens, ...(ownMaxTokens !== undefined && { ownMaxTokens }), defaultMaxTokens: Universe.defaultMaxTokens, genericKeys: [...genericKeys], ...(language && { language }), cards, invalid, sections: sections(universe), trash: listTrash(universe), bots, invalidBots };
 }
 
 /** Checks and simulation, as if the open card's draft were saved. */

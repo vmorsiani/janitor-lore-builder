@@ -5,6 +5,7 @@ import { type Card, LoreError, tokens } from "./card.js";
 import { applyEdit, type Edit } from "./edit.js";
 import { isGenerated, listsOf, parentsOf, render } from "./export.js";
 import { addList, beforeHeadings, type Heading, headingsIn, headingsToFill, LIST, typeOf, withHeadings, withoutEmptyHeadings } from "./sections.js";
+import { languageIn } from "./languages.js";
 import { mentionFinder } from "./mentions.js";
 import { settingsFolder } from "./settings-folder.js";
 import { matches } from "./sim.js";
@@ -127,8 +128,8 @@ export async function listModels(settings: AiSettings): Promise<string[]> {
   return Array.isArray(data) ? data.map((m) => String(m?.id ?? "")).filter(Boolean).sort() : [];
 }
 
-/** What the page sends. Without `sections`, the text keeps its form. */
-export interface AiRequest { path: string; edit?: Edit; idea?: string; sections?: boolean }
+/** What the page sends. Without `sections`, the text keeps its form. Without `language`, it is the one of the world, and an empty one follows the card. */
+export interface AiRequest { path: string; edit?: Edit; idea?: string; sections?: boolean; language?: string }
 /** What the model gets about a card. `names` lists the cards sent whole, and `mentioned` those with only a few words. */
 export interface AiContext { names: string[]; mentioned: string[]; text: string; tokens: number }
 
@@ -176,12 +177,20 @@ export function aiContext(universe: Universe, { path, edit, idea, sections = tru
   return { names: [card.name, ...around.map((c) => c.name).reverse()], mentioned: mentioned.map((c) => c.name), text, tokens: tokens(text) };
 }
 
-const instructions = (limit: number, withKeys: boolean) => `You write entries of a lorebook for roleplay. An entry is given to a chat model when one of its keys comes up in the chat, so that it knows this part of the world.
+/** The language to write in: the one that was chosen, or else the one of what the user wrote for this card. */
+function languageRule(language: string | undefined, card: Card, idea: string): string {
+  if (language) return `Write in ${language}, whatever the language of the request and of the other entries. If the current text is in another language, translate it.`;
+  const hasText = withoutEmptyHeadings(card.body.replace(new RegExp(LIST, "gi"), "")).trim() !== "";
+  const source = hasText ? "current text" : idea ? "request" : card.summary ? "short description" : "";
+  return source ? `Write in the language of the ${source}, whatever the language of the other entries.` : "Write in the language of the other entries.";
+}
+
+const instructions = (limit: number, withKeys: boolean, language: string) => `You write entries of a lorebook for roleplay. An entry is given to a chat model when one of its keys comes up in the chat, so that it knows this part of the world.
 
 - Write facts that help to play: what it is, what makes it particular, what one can notice. Be concrete, and avoid clichés.
 - Agree with the other entries. They are only context: do not repeat them.
 - Stay under ${limit} tokens for the whole text, headings included, about ${Math.round(limit * 0.7)} words. Shorter is better.
-- Write in the language of the current text. If it is empty, use the language of the other entries, whatever the language of the request.
+- ${language} Names of people and places stay as they are, and so do the headings of the sections.
 - If the current text is not empty, change only what the request is about.
 - If sections are given, write under every one of them, with its heading exactly as given, such as "## Name", and without its description. Nothing goes before the first heading or outside the sections: move what the current text has there into the section it belongs to. Do not say the same thing in two sections.
 - If no sections are given, keep the form of the current text, with its headings if it has some.
@@ -197,7 +206,7 @@ the new text of the entry
 up to 5 new keys, one per line
 </keys>
 
-A key is a word or a name that someone would write in the chat when they talk about this entry. Only a whole word counts, in any case. Give what the current keys miss: a shorter name, a nickname, another spelling, what people of the world call it. A key must not come up when they talk about something else. If you give an everyday word all the same, end its line with " !". Leave <keys> empty if the current keys are enough.` : ""}`;
+A key is a word or a name that someone would write in the chat when they talk about this entry. Only a whole word counts, in any case. People chat in the language of the text, so give the keys in that language, but do not translate names. Give what the current keys miss: a shorter name, a nickname, another spelling, what people of the world call it. A key must not come up when they talk about something else. If you give an everyday word all the same, end its line with " !". Leave <keys> empty if the current keys are enough.` : ""}`;
 
 export interface SuggestedKey { key: string; /** Why it may trigger too often. */ warning?: string }
 export interface Suggestion {
@@ -238,9 +247,11 @@ export async function suggestText(universe: Universe, settings: AiSettings, requ
   const { path, edit, sections = true } = request, idea = typeof request.idea === "string" ? request.idea.trim() : "";
   const { card, cards } = cardsFor(universe, path, edit), config = universe.config(), headings = headingsOf(card, sections), context = aiContext(universe, { path, edit, idea, sections });
   if (!idea && !isToSort(card, headings)) throw new LoreError("Say what you want first.");
+  const language = request.language === undefined ? config.language : languageIn(request.language);
+  if (request.language && !language) throw new LoreError("Give the language by its name only, such as French.");
   const { text, cut } = await complete(settings, [
-    { role: "system", content: instructions(config.maxTokens, !card.isWorld) },
-    { role: "user", content: `${context.text}${idea && `\n\nThe request:\n${idea}`}${headings.length ? `\n\nWrite the text in its sections: ${headings.map((h) => `"## ${h.title}"`).join(", ")}.` : ""}` },
+    { role: "system", content: instructions(config.maxTokens, !card.isWorld, languageRule(language, card, idea)) },
+    { role: "user", content: `${context.text}${idea && `\n\nThe request:\n${idea}`}${headings.length ? `\n\nWrite the text in its sections: ${headings.map((h) => `"## ${h.title}"`).join(", ")}.` : ""}${language ? `\n\nWrite in ${language}.` : ""}` },
   ], signal);
   const answer = /^```\w*\n([\s\S]*?)\n```$/.exec(text)?.[1] ?? text;
   const part = (name: string) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "i").exec(answer)?.[1]?.trim();
