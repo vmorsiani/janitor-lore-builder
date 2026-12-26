@@ -100,6 +100,14 @@ test("the text goes into the sections of the card", async () => {
   assert.equal((await ask(sections, `An inn.\n\n${sections}`)).outside, true);
   assert.equal((await ask(`{{children}}\n\n${sections}`, reply)).text, `{{children}}\n\n${result}`);
   assert.deepEqual((await ask("", "An inn.")).missing.length, 4);
+  // Text to sort needs no other request.
+  const without = (body: string, sections = true) => suggestText(universe, store.read(), { path, edit: { fields: {}, body }, idea: " ", sections });
+  answer = says(reply);
+  assert.equal((await without("Some text.")).text, result);
+  assert.match(got.body.messages[1].content, /Sort the current text into these sections/);
+  assert.doesNotMatch(got.body.messages[1].content, /The request/);
+  await assert.rejects(without("Some text.", false), /what you want/);
+  for (const body of ["", sections, result]) await assert.rejects(without(body), /what you want/);
   // Plain text when the user asks for it, and the headings of the user are left as they are.
   answer = says("**Overview**");
   assert.deepEqual(await suggestText(universe, store.read(), { path, idea: "x", sections: false }), { text: "**Overview**", cut: false, outside: false, missing: [], keys: [] });

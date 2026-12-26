@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { type Card, LoreError, tokens } from "./card.js";
 import { applyEdit, type Edit } from "./edit.js";
 import { isGenerated, listsOf, parentsOf, render } from "./export.js";
-import { addList, beforeHeadings, headingsIn, headingsToFill, LIST, typeOf, withHeadings, withoutEmptyHeadings } from "./sections.js";
+import { addList, beforeHeadings, type Heading, headingsIn, headingsToFill, LIST, typeOf, withHeadings, withoutEmptyHeadings } from "./sections.js";
 import { settingsFolder } from "./settings-folder.js";
 import { matches } from "./sim.js";
 import type { Universe } from "./universe.js";
@@ -138,6 +138,9 @@ function cardsFor(universe: Universe, path: string, edit?: Edit): { card: Card; 
 
 const headingsOf = (card: Card, sections: boolean) => (sections && !card.isWorld ? headingsToFill(card.body, card.tags) : []);
 
+/** Whether some of the text is outside the sections: sorting it is then a request by itself. */
+const isToSort = (card: Card, headings: Heading[]) => headings.length > 0 && beforeHeadings(card.body) !== "";
+
 /** The card, those that contain it and the one of the world, with the unsaved changes of the page. */
 export function aiContext(universe: Universe, path: string, edit?: Edit, sections = true): AiContext {
   const { card, cards } = cardsFor(universe, path, edit);
@@ -151,6 +154,7 @@ export function aiContext(universe: Universe, path: string, edit?: Edit, section
     ...lists.map(([placeholder, list]) => `${placeholder} stands for this list:\n${list || "(empty)"}`),
     `Its current text:\n<text>\n${withoutEmptyHeadings(card.body).trim() || "(empty)"}\n</text>`,
     ...(headings.length ? [`The sections of its text, in this order, with what each one is about:\n${headings.map((h) => `## ${h.title}\n(${h.hint})`).join("\n")}`] : []),
+    ...(isToSort(card, headings) ? ["Sort the current text into these sections, and keep all its facts."] : []),
   ];
   const text = parts.join("\n\n");
   return { names: [card.name, ...around.map((c) => c.name).reverse()], text, tokens: tokens(text) };
@@ -215,11 +219,12 @@ function suggestedKeys(lines: string, card: Card, cards: Card[], generic: Set<st
 
 /** Asks for a text for a card, with a short description and keys. It is only a suggestion: nothing is written. */
 export async function suggestText(universe: Universe, settings: AiSettings, { path, edit, idea, sections = true }: { path: string; edit?: Edit; idea: string; sections?: boolean }, signal?: AbortSignal): Promise<Suggestion> {
-  if (typeof idea !== "string" || !idea.trim()) throw new LoreError("Say what you want first.");
   const { card, cards } = cardsFor(universe, path, edit), config = universe.config(), headings = headingsOf(card, sections), context = aiContext(universe, path, edit, sections);
+  const request = typeof idea === "string" ? idea.trim() : "";
+  if (!request && !isToSort(card, headings)) throw new LoreError("Say what you want first.");
   const { text, cut } = await complete(settings, [
     { role: "system", content: instructions(config.maxTokens, !card.isWorld) },
-    { role: "user", content: `${context.text}\n\nThe request:\n${idea.trim()}${headings.length ? `\n\nWrite the text in its sections: ${headings.map((h) => `"## ${h.title}"`).join(", ")}.` : ""}` },
+    { role: "user", content: `${context.text}${request && `\n\nThe request:\n${request}`}${headings.length ? `\n\nWrite the text in its sections: ${headings.map((h) => `"## ${h.title}"`).join(", ")}.` : ""}` },
   ], signal);
   const answer = /^```\w*\n([\s\S]*?)\n```$/.exec(text)?.[1] ?? text;
   const part = (name: string) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "i").exec(answer)?.[1]?.trim();

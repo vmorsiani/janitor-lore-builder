@@ -1748,23 +1748,23 @@ async function writeWithAi(card: CardView) {
   const { path } = card, text = bodyOf(card), isEmpty = !withoutEmptyHeadings(text).trim();
   // As with "Insert sections": those of its type that it does not have yet are written too.
   const hasSections = path !== WORLD_CARD && headingsToFill(text, tagsOf(card)).length > 0, toSort = hasSections && beforeHeadings(text) !== "";
-  const SORT = "Sort the text into the sections.", organize = h("input", { type: "checkbox", checked: hasSections });
+  const organize = h("input", { type: "checkbox", checked: hasSections });
   const draft = drafts.get(path), edit = draft && { fields: draft.fields, body: draft.body };
   const contextNow = () => api<AiContext>("ai/context", { path, edit, sections: organize.checked });
   const context = await contextNow();
   dismiss();
 
   const dialog = $<HTMLDialogElement>("dialog"), error = h("p", { className: "form-error", role: "alert" });
-  const idea = h("textarea", { rows: 2, required: true, autofocus: true, value: isEmpty ? String(value(card, "summary") ?? "") : toSort ? SORT : "",
-    placeholder: isEmpty ? "A retired smuggler who now teaches children to swim" : "Shorter, and give them a secret" });
+  const idea = h("textarea", { rows: 2, required: !toSort, autofocus: true, value: isEmpty ? String(value(card, "summary") ?? "") : "",
+    placeholder: isEmpty ? "A retired smuggler who now teaches children to swim" : toSort ? "Optional: shorter, and give them a secret" : "Shorter, and give them a secret" });
   const sent = h("pre", {}, context.text), sentSize = h("summary"), showSent = ({ names, text: all, tokens }: AiContext) => {
     sent.textContent = all;
     sentSize.textContent = `Sent to your AI provider: what you write above, and ${listed(names)} (~${tokens} tokens)`;
   };
   showSent(context);
   organize.onchange = () => {
-    if (toSort && !organize.checked && idea.value === SORT) idea.value = "";
-    else if (toSort && organize.checked && !idea.value) idea.value = SORT;
+    idea.required = !(toSort && organize.checked); // sorting the text is a request by itself
+    if (toSort) idea.placeholder = `${idea.required ? "S" : "Optional: s"}horter, and give them a secret`;
     void attempt(async () => showSent(await contextNow()));
   };
   const suggestion = h("textarea", { id: "suggestion", rows: 12 }), size = h("span", { className: "mark" }), note = h("p", { className: "hint" });
