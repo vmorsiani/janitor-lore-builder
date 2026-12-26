@@ -307,6 +307,45 @@ function select(path: string) {
   schedulePreview();
 }
 
+// --- What is open, in the address of the page: to reload it, and for Back and Forward ---
+
+interface Place { card?: string; bot?: string; view?: string }
+
+function placeInAddress(): Place {
+  const params = new URLSearchParams(location.search), get = (name: string) => params.get(name) ?? undefined;
+  return { card: get("card"), bot: get("bot"), view: get("view") };
+}
+
+function placeShown(): Place {
+  if (trashOpen) return { view: "trash" };
+  if (tab === "bots") return botAt(openBot) ? { bot: openBot } : { view: "bots" };
+  return cardAt(openPath) ? { card: openPath } : {};
+}
+
+/** Writes what is shown in the address. What was there may have been moved, renamed or removed: then there is nothing to go back to. */
+function updateAddress() {
+  const before = placeInAddress(), now = placeShown();
+  if (before.card === now.card && before.bot === now.bot && before.view === now.view) return;
+  const gone = (before.card !== undefined && !cardAt(before.card)) || (before.bot !== undefined && !botAt(before.bot));
+  const address = Object.entries({ world: worldRoot, ...now }).filter(([, v]) => v !== undefined)
+    .map(([name, v]) => `${name}=${encodeURIComponent(v!).replaceAll("%2F", "/")}`).join("&");
+  history[gone ? "replaceState" : "pushState"](null, "", `/?${address}`);
+}
+
+/** Shows what the address says, or the world alone if it is no longer there. */
+function showAddress() {
+  const { card, bot, view } = placeInAddress();
+  trashOpen = view === "trash";
+  tab = bot !== undefined || view === "bots" ? "bots" : "world";
+  if (tab === "bots") openBot = botAt(bot)?.file;
+  else openPath = cardAt(card)?.path;
+  if (openPath) reveal(openPath);
+  renderTree();
+  renderBots();
+  renderEditor();
+  schedulePreview();
+}
+
 // --- Loading ---
 
 let refreshes = 0;
@@ -766,6 +805,7 @@ function textField(card: CardView, label: string): HTMLElement {
 let helpOpen = false;
 
 function renderEditor() {
+  updateAddress();
   if (tab === "bots" && !trashOpen) return renderBotEditor();
   const card = cardAt(openPath);
   formPath = openPath;
@@ -2031,6 +2071,11 @@ $("import").onclick = () => void attempt(importWorld);
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void attempt(() => (tab === "bots" ? saveBot() : save())); }
 });
+window.addEventListener("popstate", () => {
+  if (!worldOpen()) return;
+  if (document.body.classList.contains("in-settings")) closeSettings();
+  showAddress();
+});
 window.addEventListener("beforeunload", (e) => { if (drafts.size || botDrafts.size) e.preventDefault(); });
 
 async function openPage() {
@@ -2043,6 +2088,8 @@ async function openPage() {
     return toast(e.message);
   }
   document.querySelector("main")!.hidden = false;
+  state = await api<State>("state");
+  showAddress();
   await refresh();
   const events = new EventSource(`/api/events?world=${encodeURIComponent(worldRoot)}`);
   events.onmessage = () => { $("connection").textContent = ""; void attempt(() => refresh()); };
