@@ -70,7 +70,7 @@ function main(): number {
       for (const w of warnings) console.log(`warning ${values.config}: ${w}`);
       const port = values.port === undefined ? config.port : Number(values.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new LoreError(`Invalid port: ${values.port}`);
-      start(dir === undefined ? undefined : open(dir), config, port, !values["no-open"]);
+      start(dir === undefined ? undefined : open(dir), config, port, !values["no-open"], { configFile: values.config });
       return 0;
     }
     case "check": {

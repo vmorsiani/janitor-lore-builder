@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { DEFAULTS, deviceFilter, loadConfig, parseConfig } from "../core/config.js";
+import { DEFAULTS, deviceFilter, loadConfig, parseConfig, saveConfig } from "../core/config.js";
 
 test("the file is created with the default settings, then read", () => {
   const dir = mkdtempSync(join(tmpdir(), "lore-config-")), path = join(dir, "config.yaml");
@@ -29,4 +29,26 @@ test("only this computer and the listed devices are allowed", () => {
   for (const ip of ["127.0.0.1", "::1", "::ffff:127.0.0.1", local, "192.168.1.20", "::ffff:192.168.1.20", "10.0.0.255", "fd12::1"]) assert.ok(allowed(ip, local), ip);
   for (const ip of [undefined, "", "192.168.1.21", "::ffff:192.168.1.21", "10.0.1.0", "fe80::1", "2001:db8::1"]) assert.ok(!allowed(ip, local), ip);
   assert.ok(!deviceFilter({ ...config, listen: false })("192.168.1.20", local));
+});
+
+test("a change from the page keeps the rest of the file", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lore-config-")), path = join(dir, "config.yaml"), read = () => readFileSync(path, "utf8");
+  loadConfig(path);
+  const template = read();
+  assert.deepEqual(saveConfig(path, { ...DEFAULTS }), DEFAULTS);
+  assert.equal(read(), template);
+  assert.deepEqual(saveConfig(path, { listen: true, whitelist: ["192.168.1.20", "fd00::/8"] }).whitelist, ["192.168.1.20", "fd00::/8"]);
+  assert.equal(read(), template.replace("listen: false", "listen: true").replace("whitelist:\n", 'whitelist:\n  - 192.168.1.20\n  - "fd00::/8"\n'));
+
+  writeFileSync(path, "# mine\nmine: 1\nwhitelist:\n    - 192.168.1.20 # phone\n    - 192.168.1.21 # tablet\nhosts: [a.example]");
+  saveConfig(path, { whitelist: ["192.168.1.20", "192.168.1.30"], hosts: ["a.example", "b.example"], port: 4600 });
+  assert.equal(read(), "# mine\nmine: 1\nwhitelist:\n    - 192.168.1.20 # phone\n    - 192.168.1.30\nhosts: [a.example, b.example]\n\nport: 4600\n");
+  saveConfig(path, { whitelist: [] });
+  assert.deepEqual(loadConfig(path).config.whitelist, []);
+
+  const before = read();
+  assert.throws(() => saveConfig(path, { whitelist: ["my phone"] }), /my phone/);
+  assert.throws(() => saveConfig(path, { listen: true, address: "203.0.113.7" }), /not an address of this computer/);
+  assert.equal(read(), before);
+  rmSync(dir, { recursive: true });
 });

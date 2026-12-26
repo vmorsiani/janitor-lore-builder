@@ -3,15 +3,16 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
-import { join, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type CardView, type Home, type Preview, type PreviewRequest, type State, WORLD_HEADER } from "./api.js";
+import { type CardView, type Home, type Preview, type PreviewRequest, type State, type ToolSettings, WORLD_HEADER } from "./api.js";
+import { aiContext, AiStore, listModels, suggestText, testAi } from "./core/ai.js";
 import { backUp, listBackups, restoreBackup } from "./core/backup.js";
 import { botFiles, createBot, imagePath, listBots, removeBot, restoreBot, saveBot, setBotImage } from "./core/bots.js";
-import { type Card, LoreError, parseCard, tokens } from "./core/card.js";
+import { type Card, LoreError, parseCard, sameValue, tokens } from "./core/card.js";
 import { deleteWorld, restoreWorld } from "./core/deleted.js";
 import { addMissingLists, addSection, applyEdit, ConflictError, createCard, createMissingCard, createWorldCard, moveCard, removeCard, removeSection, saveCard, sections } from "./core/edit.js";
-import { type Config, DEFAULTS, deviceFilter } from "./core/config.js";
+import { type Config, DEFAULTS, deviceFilter, parseConfig, saveConfig } from "./core/config.js";
 import { build, ordered, render } from "./core/export.js";
 import { buildSillyTavern, exportBot } from "./core/sillytavern.js";
 import { cardFromBot } from "./core/bot-cards.js";
@@ -41,7 +42,7 @@ const { version } = JSON.parse(readFileSync(join(LIB, "..", "package.json"), "ut
 const MAX_BODY = 20_000_000;
 const POLL_MS = 1000;
 
-function state(universe: Universe): State {
+function state(universe: Universe): Omit<State, "ai"> {
   const cards: CardView[] = [], invalid: State["invalid"] = [];
   for (const path of universe.paths()) {
     const text = universe.read(path);
@@ -123,7 +124,10 @@ function refuse(req: IncomingMessage, res: ServerResponse, message: string) {
   res.end(`Lore Builder\n\n${message}\n`);
 }
 
-export function createLoreServer(recent = new RecentWorlds(), config: Config = DEFAULTS) {
+/** Where the settings of the tool are. */
+export interface Files { configFile: string; ai?: AiStore }
+
+export function createLoreServer(recent = new RecentWorlds(), config: Config = DEFAULTS, { configFile, ai = new AiStore() }: Files = { configFile: "config.yaml" }) {
   const isAllowed = deviceFilter(config), refused = new Set<string>();
   const listeners = new Map<ServerResponse, { universe: Universe; last: string }>();
   const timer = setInterval(() => {
@@ -138,6 +142,23 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
 
   const home = (): Home => ({ app: "lore-builder", version, recent: recent.list(), deleted: recent.deleted().map((d) => ({ ...d, name: new Universe(d.folder).name })), defaultFolder: defaultFolder(), separator: sep });
 
+  const settings = (): ToolSettings => {
+    const network: ToolSettings["network"] = { file: resolve(configFile), needsRestart: false, addresses: ownAddresses(), refused: [...refused] };
+    try {
+      network.saved = existsSync(configFile) ? parseConfig(readFileSync(configFile, "utf8")).config : config;
+      network.needsRestart = !sameValue(network.saved, config);
+    } catch (e) { network.error = (e as Error).message; }
+    return { ai: ai.view(), network };
+  };
+  /** Only from this computer: another device must not read or change the settings of the tool, nor choose where the key goes. */
+  const ownActions: Record<string, (b: any, signal: AbortSignal) => unknown> = {
+    "/api/tool/settings": settings,
+    "/api/tool/ai": (b) => { ai.save(b); return settings(); },
+    "/api/tool/ai/test": async (b) => { await testAi(ai.with(b)); return {}; },
+    "/api/tool/ai/models": (b) => listModels(ai.with(b)),
+    "/api/tool/network": ({ listen, address, port, whitelist, hosts }) => { saveConfig(configFile, { listen, address, port, whitelist, hosts }); return settings(); },
+  };
+
   /** Actions that need no open world. */
   const actions: Record<string, (b: any) => unknown> = {
     "/api/folder": (b) => listFolder(b.path),
@@ -146,7 +167,9 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
     "/api/world/open": (b) => openWorld(b.path, b.newName),
     "/api/world/restore": (b) => ({ root: restoreWorld(b.folder, recent) }),
   };
-  const worldActions: Record<string, (universe: Universe, b: any) => unknown> = {
+  const worldActions: Record<string, (universe: Universe, b: any, signal: AbortSignal) => unknown> = {
+    "/api/ai/context": (u, b) => aiContext(u, b.path, b.edit),
+    "/api/ai/suggest": (u, b, signal) => suggestText(u, ai.read(), b, signal),
     "/api/preview": preview,
     "/api/save": (u, b) => saveCard(u, b.path, b.hash, b.edit),
     "/api/move": (u, b) => moveCard(u, b.path, b.hash, b.to),
@@ -196,11 +219,17 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
     // A tunnel answers in https and passes the request on in http.
     if (origin && origin !== `http://${host}` && !(config.hosts.includes(name) && origin === `https://${host}`)) return refuse(req, res, "forbidden");
     const { pathname: path, searchParams } = new URL(req.url ?? "/", "http://localhost");
-    if (req.method === "POST" && (Object.hasOwn(actions, path) || Object.hasOwn(worldActions, path))) {
+    // Through a tunnel or a proxy, every visitor looks like this computer.
+    const isHere = !config.hosts.includes(name) && !req.headers["x-forwarded-for"] && !req.headers.forwarded && !req.headers["cf-connecting-ip"]
+      && deviceFilter(DEFAULTS)(remoteAddress, localAddress);
+    if (req.method === "POST" && [actions, worldActions, ownActions].some((all) => Object.hasOwn(all, path))) {
       if (!req.headers["content-type"]?.startsWith("application/json")) return send(res, 415, { error: "JSON expected" });
-      const body = await readJson(req);
-      if (Object.hasOwn(actions, path)) return send(res, 200, actions[path]!(body));
-      return send(res, 200, worldActions[path]!(worldOf(req.headers[WORLD_HEADER]), body));
+      const isOwn = Object.hasOwn(ownActions, path);
+      if (isOwn && !isHere) return send(res, 403, { error: "The settings can only be changed on the computer that runs Lore Builder." });
+      const body = await readJson(req), closed = new AbortController();
+      res.on("close", () => closed.abort());
+      return send(res, 200, await (isOwn ? ownActions[path]!(body, closed.signal) : Object.hasOwn(actions, path) ? actions[path]!(body)
+        : worldActions[path]!(worldOf(req.headers[WORLD_HEADER]), body, closed.signal)));
     }
     if (req.method !== "GET") return send(res, 404, { error: "not found" });
     if (path === "/api/home") return send(res, 200, home());
@@ -212,7 +241,7 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
         addMissingLists(universe);
         recent.add(universe.root);
       }
-      const result = state(universe);
+      const result: State = { ...state(universe), ai: { ready: ai.view().ready, canSetUp: isHere } };
       return send(res, 200, backup ? { ...result, backup } : result);
     }
     if (path === "/api/bot/image") { // shown by an <img>, which cannot send a header
@@ -277,8 +306,8 @@ const ownAddresses = () => Object.entries(networkInterfaces())
 const inUrl = (ip: string) => isIP(ip) === 6 ? `[${ip}]` : ip;
 
 /** Starts the editor on `universe`, or else on the last world used, or else on the start screen. */
-export function start(universe: Universe | undefined, config: Config, port: number, openBrowser: boolean, lastPort = port + PORTS_TO_TRY) {
-  const recent = new RecentWorlds(), server = createLoreServer(recent, config);
+export function start(universe: Universe | undefined, config: Config, port: number, openBrowser: boolean, files: Files, lastPort = port + PORTS_TO_TRY) {
+  const recent = new RecentWorlds(), server = createLoreServer(recent, config, files);
   const root = universe?.root ?? recent.list()[0]?.root;
   const address = config.listen ? config.address : "127.0.0.1", everywhere = address === "0.0.0.0" || address === "::";
   // Listening on one network only, the editor does not answer on localhost.
@@ -300,7 +329,7 @@ export function start(universe: Universe | undefined, config: Config, port: numb
     if (await alreadyRunning(here, port)) {
       announce(port);
       console.log("It was already running. If you changed config.yaml, stop it in its own window, then start it again.");
-    } else if (port < lastPort) start(universe, config, port + 1, openBrowser, lastPort);
+    } else if (port < lastPort) start(universe, config, port + 1, openBrowser, files, lastPort);
     else { console.error(`Ports up to ${port} are already in use, try another one: port in config.yaml.`); process.exit(1); }
   });
   server.listen(port, address, () => {

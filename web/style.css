@@ -71,6 +71,17 @@ body.no-world .needs-world { display: none; }
 
 #connection { flex: 1; color: var(--error); }
 
+body.in-settings main, body.in-settings #home, body.in-settings .needs-world { display: none; }
+#settings { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
+#settings > nav { gap: 4px; padding: 16px 10px; }
+#settings > nav button:first-child { align-self: flex-start; margin-bottom: 10px; }
+#settings > nav .card { padding: 8px 10px; }
+#settings > .form { width: 100%; max-width: 640px; overflow-y: auto; padding: 24px 16px; margin: 0; }
+#settings h2 { font-size: 18px; margin: 0; }
+#settings form { width: 100%; margin: 0; }
+#settings p { margin: 0; overflow-wrap: anywhere; }
+button.dimmed { opacity: .55; }
+
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px minmax(0, 1fr) 340px; }
 nav, #editor, aside { overflow-y: auto; padding: 16px; }
 nav { padding-left: 10px; padding-right: 10px; }
@@ -207,6 +218,8 @@ fieldset { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 6px; 
 #problem-count { font-weight: 400; color: var(--muted); }
 
 dialog { width: min(560px, 92vw); max-height: 85vh; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+dialog.wide { width: min(1000px, 94vw); }
+dialog details pre { max-height: 200px; overflow-y: auto; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog form { display: flex; flex-direction: column; gap: 14px; }
 dialog ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
@@ -216,7 +229,7 @@ dialog p { margin: 0; }
 
 @media (max-width: 1000px) {
   body { height: auto; }
-  main { display: block; }
+  main, #settings { display: block; }
   nav, #editor, aside { border: 0; border-bottom: 1px solid var(--line); overflow: visible; }
   #tree { max-height: 40vh; overflow-y: auto; }
 }

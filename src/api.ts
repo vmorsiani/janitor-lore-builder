@@ -1,6 +1,8 @@
 /** The JSON exchanged between the server and the web page. */
+import type { AiView } from "./core/ai.js";
 import type { Bot } from "./core/bots.js";
 import type { Meta } from "./core/card.js";
+import type { Config } from "./core/config.js";
 import type { Edit } from "./core/edit.js";
 import type { Problem } from "./core/lint.js";
 import type { SimHit } from "./core/sim.js";
@@ -47,6 +49,26 @@ export interface State {
   invalidBots: { file: string; message: string }[];
   /** When the world was just converted to the current layout: the folder of the copy made before. */
   backup?: string;
+  /** Whether AI is set up, and whether this page may change the settings of the tool: only on the computer that runs it. */
+  ai: { ready: boolean; canSetUp: boolean };
+}
+
+/** The settings of the tool, which are not those of a world. */
+export interface ToolSettings {
+  ai: AiView;
+  network: {
+    /** The file of the settings. */
+    file: string;
+    /** What the file says now. Missing if it cannot be read: see `error`. */
+    saved?: Config;
+    error?: string;
+    /** Whether the file changed since the start: it is only read then. */
+    needsRestart: boolean;
+    /** The addresses of this computer on its networks. */
+    addresses: string[];
+    /** The devices refused since the start. */
+    refused: string[];
+  };
 }
 
 export interface PreviewRequest { text: string; path?: string; edit?: Edit }

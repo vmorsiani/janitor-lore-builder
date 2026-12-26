@@ -1,8 +1,10 @@
 /** The settings of the tool on this computer: config.yaml, next to the start script. They are not part of a world. */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { BlockList, isIP } from "node:net";
-import { parse } from "yaml";
-import { LoreError } from "./card.js";
+import { networkInterfaces } from "node:os";
+import { isMap, isScalar, isSeq, parse, parseDocument, type Scalar, stringify } from "yaml";
+import { LoreError, sameValue } from "./card.js";
+import { writeAtomic } from "./universe.js";
 
 export interface Config {
   listen: boolean;
@@ -97,4 +99,49 @@ export function loadConfig(path: string): { config: Config; warnings: string[] }
   }
   try { return parseConfig(readFileSync(path, "utf8")); }
   catch (e) { throw e instanceof LoreError ? new LoreError(`${path}: ${e.message}`) : e; }
+}
+
+const inYaml = (v: string | number | boolean) => typeof v !== "string" || /^\d+(\.\d+){3}(\/\d+)?$|^[a-z][\w-]*(\.[\w-]+)+$/.test(v) ? String(v) : JSON.stringify(v);
+
+/** Changes one setting in the text of the file, and leaves every other line as it is. */
+function withSetting(text: string, key: string, next: string | number | boolean | string[]): string {
+  const { contents } = parseDocument(text), pair = isMap(contents) ? contents.items.find((p) => isScalar(p.key) && p.key.value === key) : undefined;
+  const lines = (items: string[], indent = "  ") => items.map((item) => `${indent}- ${inYaml(item)}\n`).join("");
+  const splice = (from: number, to: number, by: string) => text.slice(0, from) + by + text.slice(to);
+  const lineOf = (at: number): [from: number, to: number] => {
+    const end = text.indexOf("\n", at);
+    return [text.lastIndexOf("\n", at - 1) + 1, end < 0 ? text.length : end + 1];
+  };
+  if (!pair) return `${text.trimEnd()}\n\n${key}:${Array.isArray(next) ? `\n${lines(next)}` : ` ${inYaml(next)}\n`}`;
+  const value = pair.value, afterKey = (pair.key as Scalar).range![1] + 1, isEmpty = !value || (isScalar(value) && value.value === null);
+  if (!Array.isArray(next)) return isEmpty ? splice(afterKey, afterKey, ` ${inYaml(next)}`) : splice((value as Scalar).range![0], (value as Scalar).range![1], inYaml(next));
+  if (isSeq(value) && !value.flow) {
+    const items = value.items as Scalar[], kept = items.filter((item) => next.includes(String(item.value)));
+    const added = next.filter((item) => !kept.some((k) => k.value === item));
+    const [from, end] = lineOf(items.at(-1)!.range![0]), indent = /^\s*/.exec(text.slice(from))![0];
+    text = splice(end, end, `${text[end - 1] === "\n" ? "" : "\n"}${lines(added, indent)}`);
+    for (const item of items.toReversed()) if (!kept.includes(item)) text = splice(...lineOf(item.range![0]), "");
+    return text;
+  }
+  if (!isEmpty) return splice((value as Scalar).range![0], (value as Scalar).range![1], `[${next.map(inYaml).join(", ")}]`);
+  const [, end] = lineOf(afterKey - 1);
+  return splice(end, end, `${text[end - 1] === "\n" ? "" : "\n"}${lines(next)}`);
+}
+
+/** Changes the settings in the file. Its comments, and what this version does not know, are kept. */
+export function saveConfig(path: string, changes: Partial<Config>): Config {
+  let text = existsSync(path) ? readFileSync(path, "utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n") : TEMPLATE;
+  const now = parseConfig(text).config, wanted = parseConfig(stringify({ ...now, ...changes })).config; // refuses a wrong setting
+  const own = Object.values(networkInterfaces()).flatMap((all) => all ?? []).map((a) => a.address);
+  if (wanted.listen && !["0.0.0.0", "::", ...own].includes(wanted.address)) {
+    throw new LoreError(`${wanted.address} is not an address of this computer. Use 0.0.0.0 for all its networks.`);
+  }
+  for (const key of Object.keys(DEFAULTS) as (keyof Config)[]) if (!sameValue(wanted[key], now[key])) text = withSetting(text, key, wanted[key]);
+  // Better to refuse than to write something else than what was asked.
+  let saved: Config | undefined;
+  try { saved = parseConfig(text).config; } catch { /* see below */ }
+  const sorted = (c: Config) => ({ ...c, whitelist: c.whitelist.toSorted(), hosts: c.hosts.toSorted() });
+  if (!saved || !sameValue(sorted(saved), sorted(wanted))) throw new LoreError(`${path} is written in a way that cannot be changed from here. Edit it by hand.`);
+  writeAtomic(path, text);
+  return saved;
 }

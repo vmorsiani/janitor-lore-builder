@@ -31,8 +31,9 @@ config.yaml, copy it from the old folder to the new one first.
 Before a big change, open the menu under the world's name, at the top left, and
 click "Back up world". "Restore backup" brings a copy back.
 
-To open the editor from your phone, set "listen: true" in config.yaml, which
-appears here after the first start. The file explains each setting.
+To open the editor from your phone, or to let AI draft cards with your own API
+key, open the menu at the top left, then "Settings".
 
-Nothing is sent anywhere: Lore Builder only runs on your computer, and only that
-computer can open it unless you change config.yaml.
+Lore Builder only runs on your computer, and only that computer can open it
+unless you change the settings. Your texts are not sent anywhere, except to the
+AI provider you chose, when you click "Write with AI" and ask for a text.

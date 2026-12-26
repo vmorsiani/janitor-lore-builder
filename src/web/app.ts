@@ -1,4 +1,5 @@
-import type { CardView, Home, Preview, State } from "../api.js";
+import type { CardView, Home, Preview, State, ToolSettings } from "../api.js";
+import type { AiContext } from "../core/ai.js";
 import type { Meta } from "../core/card.js";
 import { BOT_FIELDS, type BotField, filledPersona, GREETINGS, PERSONA } from "../core/bot-fields.js";
 import type { Bot } from "../core/bots.js";
@@ -27,7 +28,7 @@ const LOGIC_LABELS: Record<string, string> = {
 /** Folder of the open world, from the address of the page. Empty on the start screen. */
 const worldRoot = new URLSearchParams(location.search).get("world") ?? "";
 
-let state: State = { name: "", root: "", maxTokens: 300, genericKeys: [], cards: [], invalid: [], sections: [], trash: [], bots: [], invalidBots: [] };
+let state: State = { name: "", root: "", maxTokens: 300, genericKeys: [], cards: [], invalid: [], sections: [], trash: [], bots: [], invalidBots: [], ai: { ready: false, canSetUp: false } };
 let preview: Preview = { problems: [], hits: [], total: 0, entries: 0, tokens: 0 };
 let openPath: string | undefined;
 /** Whether the trash can is shown instead of a card. */
@@ -63,9 +64,9 @@ class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-async function api<T>(path: string, body?: unknown): Promise<T> {
+async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const headers = { "X-World": encodeURIComponent(worldRoot), "Content-Type": "application/json" };
-  const res = await fetch(`/api/${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
+  const res = await fetch(`/api/${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body), signal });
   const data = await res.json();
   if (!res.ok) throw new ApiError(data.error, res.status);
   return data;
@@ -88,7 +89,7 @@ async function attempt(action: () => Promise<void>) {
 let dismiss = () => {};
 
 /** With one of these as its only button, a dialog has nothing to cancel. */
-const JUST_CLOSE = ["Close", "Done", "OK"];
+const JUST_CLOSE = ["Close", "Done", "OK", "Not now"];
 
 interface Choice<T> { label: string; value: T; className?: string }
 
@@ -108,7 +109,7 @@ function choose<T>(title: string, choices: Choice<T>[], ...content: Child[]): Pr
       h("div", { className: "actions" },
         h("button", { className: `${first.className ?? "primary"} push` }, first.label),
         ...others.map((c) => h("button", { type: "button", className: c.className ?? "", onclick: () => finish(c.value) }, c.label)),
-        !JUST_CLOSE.includes(first.label) && h("button", { type: "button", onclick: () => finish() }, "Cancel"))));
+        !choices.some((c) => JUST_CLOSE.includes(c.label)) && h("button", { type: "button", onclick: () => finish() }, "Cancel"))));
     dialog.showModal();
   });
 }
@@ -790,6 +791,7 @@ function renderEditor() {
   $("editor").replaceChildren(h("div", { className: "form" },
     banner,
     h("div", { className: "card-tools" },
+      h("button", { id: "write-ai", className: state.ai.ready ? "" : "dimmed", onclick: () => void attempt(() => writeWithAi(current(card))) }, "Write with AI…"),
       typeOf(tagsOf(card)).label === sectionIn(CHARACTERS)?.label && h("button", { onclick: () => void attempt(() => createBot(current(card))) }, "Make a bot from this card…"),
       enabledSwitch(card),
       h("button", { className: "remove", title: "Remove", ariaLabel: "Remove", onclick: () => void attempt(() => remove(card)) }, trashIcon())),
@@ -1693,7 +1695,7 @@ function renderMenu({ recent, deleted }: Pick<Home, "recent" | "deleted">) {
   }, h("span", {}, label), note && h("span", { className: "mark" }, note));
   const others = recent.filter((w) => w.root !== state.root);
   $("menu").replaceChildren(
-    item("New world…", newWorld), item("Open world…", openWorld), item("Explore the demo world", openDemo),
+    item("New world…", newWorld), item("Open world…", openWorld), item("Explore the demo world", openDemo), item("Settings…", () => openSettings()),
     ...(!worldOpen() ? [] : [
       h("h3", {}, state.name),
       item("Check world", checkWorld, problemSummary()), item("World settings…", worldSettings), item("Back up world", backUpWorld), item("Restore backup…", restoreWorld),
@@ -1721,7 +1723,7 @@ async function showHome() {
   const { recent, deleted } = await api<Home>("home");
   $("home").replaceChildren(
     h("h2", {}, "Lore Builder"),
-    h("p", {}, "Write your JanitorAI lorebook card by card. Everything stays in a folder on your computer."),
+    h("p", {}, "Write your lorebook card by card, for JanitorAI or SillyTavern. Your worlds stay in folders on your computer."),
     h("button", { className: "primary big", onclick: () => void attempt(newWorld) }, "Create new world"),
     h("button", { className: "big", onclick: () => void attempt(openWorld) }, "Open existing world"),
     h("button", { className: "big", onclick: () => void attempt(openDemo) }, "Explore the demo world",
@@ -1731,6 +1733,225 @@ async function showHome() {
       h("small", {}, `${editedOn(w)} · ${w.root}`))),
     ...(deleted.length ? [h("button", { onclick: () => void attempt(deletedWorlds) }, `Deleted worlds (${deleted.length})…`)] : []));
   $("home").hidden = false;
+}
+
+// --- Writing with AI ---
+
+/** Asks for a text, shows it next to the current one, and puts it in the form if the user takes it. Nothing is saved. */
+async function writeWithAi(card: CardView) {
+  if (!state.ai.ready) {
+    const about = h("p", {}, "Describe your idea in one sentence, and AI drafts the card for you. It needs an API key from an AI provider, or a model on your own computer.");
+    if (!state.ai.canSetUp) return void await ask("Write with AI", "OK", about, h("p", {}, "Set it up on the computer that runs Lore Builder: in the menu at the top left, Settings, then AI."));
+    if (await choose("Write with AI", [{ label: "Set up AI", value: true }, { label: "Not now", value: false }], about)) await openSettings("AI");
+    return;
+  }
+  const { path } = card, text = bodyOf(card), isEmpty = !withoutEmptyHeadings(text).trim();
+  const draft = drafts.get(path), edit = draft && { fields: draft.fields, body: draft.body };
+  const context = await api<AiContext>("ai/context", { path, edit });
+  dismiss();
+
+  const dialog = $<HTMLDialogElement>("dialog"), error = h("p", { className: "form-error", role: "alert" });
+  const idea = h("textarea", { rows: 2, required: true, autofocus: true, value: isEmpty ? String(value(card, "summary") ?? "") : "",
+    placeholder: isEmpty ? "A retired smuggler who now teaches children to swim" : "Shorter, and give them a secret" });
+  const suggestion = h("textarea", { id: "suggestion", rows: 12 }), size = h("span", { className: "mark" }), note = h("p", { className: "hint" });
+  const countSize = () => { size.textContent = `~${tokensOf(suggestion.value)} tokens${tokensOf(suggestion.value) > state.maxTokens ? `, over the limit of ${state.maxTokens}` : ""}`; };
+  suggestion.oninput = countSize;
+  const versions = h("div", { className: "versions", hidden: true },
+    h("div", { className: "version" }, h("div", { className: "bot-label" }, h("span", { className: "name" }, "Now")), h("pre", {}, text.trim() || "(empty)")),
+    h("div", { className: "version" }, h("div", { className: "bot-label" }, h("label", { htmlFor: suggestion.id }, "Suggestion, which you can edit"), size), suggestion));
+  const write = h("button", { className: "primary push" }, "Write"), use = h("button", { type: "button", className: "primary push", hidden: true }, "Use this");
+  const cancel = h("button", { type: "button" }, "Cancel");
+  let running: AbortController | undefined;
+
+  const close = () => { running?.abort(); dismiss = () => {}; dialog.classList.remove("wide"); dialog.close(); };
+  dismiss = close;
+  // Escape stops the request first, and does not throw away a suggestion that was paid for.
+  dialog.oncancel = (e) => { e.preventDefault(); if (running) running.abort(); else if (versions.hidden) close(); };
+  cancel.onclick = () => { if (running) running.abort(); else close(); };
+  use.onclick = () => {
+    const now = cardAt(path);
+    if (!now) { error.textContent = "This card is no longer there. Copy the suggestion if you want to keep it."; return; }
+    close();
+    changeBody(now, suggestion.value.trim());
+    if (openPath === path) renderEditor();
+    toast("It is in the text, not saved yet. Save to keep it, or Revert to go back.");
+  };
+  const show = () => {
+    const busy = running !== undefined, again = !versions.hidden;
+    idea.disabled = suggestion.disabled = write.disabled = use.disabled = busy;
+    write.textContent = busy ? "Writing…" : again ? "Try again" : "Write";
+    write.className = again ? "" : "primary push";
+    use.hidden = !again;
+    cancel.textContent = busy ? "Stop" : "Cancel";
+  };
+  const send = async () => {
+    const mine = running = new AbortController();
+    error.textContent = note.textContent = "";
+    show();
+    try {
+      const result = await api<{ text: string; cut: boolean }>("ai/suggest", { path, edit, idea: idea.value }, mine.signal);
+      suggestion.value = result.text;
+      versions.hidden = false;
+      dialog.classList.add("wide");
+      note.textContent = result.cut ? "The answer was cut before its end. Try again, or finish it yourself." : "";
+      countSize();
+    } catch (e) {
+      if (!mine.signal.aborted) error.textContent = e instanceof TypeError ? "Lore Builder does not answer. Is it still running?" : (e as Error).message;
+    }
+    running = undefined;
+    show();
+  };
+  dialog.replaceChildren(h("form", { onsubmit: (e: Event) => { e.preventDefault(); void send(); } },
+    h("h2", {}, `Write ${nameOf(card)} with AI`),
+    field(isEmpty ? "Your idea" : "What to change", idea),
+    h("details", {}, h("summary", {}, `Sent to your AI provider: what you write above, and ${listed(context.names)} (~${context.tokens} tokens)`), h("pre", {}, context.text)),
+    versions, note, error,
+    h("div", { className: "actions" }, use, write, cancel)));
+  dialog.showModal();
+}
+
+const listed = (names: string[], and = "and") => names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} ${and} ${names.at(-1)}`;
+
+// --- Settings of the tool ---
+
+/** The sections of the page, in order. To add one, add its name here with what it shows. */
+const SETTINGS: Record<string, (settings: ToolSettings) => Child[]> = { AI: aiSettings, Network: networkSettings };
+
+async function openSettings(section = Object.keys(SETTINGS)[0]!) {
+  let settings: ToolSettings;
+  try { settings = await api<ToolSettings>("tool/settings", {}); }
+  catch (e) { if (e instanceof ApiError && e.status === 403) return void await ask("Settings", "OK", h("p", {}, e.message)); throw e; }
+  document.body.classList.add("in-settings");
+  $("settings").hidden = false;
+  showSettings(settings, section);
+}
+
+function closeSettings() {
+  document.body.classList.remove("in-settings");
+  $("settings").hidden = true;
+  $("settings").replaceChildren();
+  if (worldOpen()) void attempt(async () => { await refresh(); renderEditor(); }); // AI may be ready now
+}
+
+function showSettings(settings: ToolSettings, section: string) {
+  $("settings").replaceChildren(
+    h("nav", { ariaLabel: "Sections of the settings" }, h("button", { onclick: closeSettings }, "← Back"),
+      ...Object.keys(SETTINGS).map((name) => {
+        const button = h("button", { className: "card", onclick: () => showSettings(settings, name) }, name);
+        if (name === section) button.setAttribute("aria-current", "true");
+        return button;
+      })),
+    h("div", { className: "form" }, h("h2", {}, section), ...SETTINGS[section]!(settings).filter((c) => c !== false && c !== undefined)));
+}
+
+/** A form that shows its error, or what went well, next to its buttons. */
+function settingsForm(content: Child[], save: () => Promise<string>, ...others: HTMLButtonElement[]) {
+  const result = h("p", { role: "status" });
+  const run = async (action: () => Promise<string>, busy: string) => {
+    const buttons = [...form.querySelectorAll("button")];
+    for (const b of buttons) b.disabled = true;
+    result.className = "";
+    result.textContent = busy;
+    try { result.textContent = await action(); }
+    catch (e) { result.className = "form-error"; result.textContent = e instanceof TypeError ? "Lore Builder does not answer. Is it still running?" : (e as Error).message; }
+    for (const b of buttons) b.disabled = false;
+  };
+  const form: HTMLFormElement = h("form", { className: "form", onsubmit: (e: Event) => { e.preventDefault(); void run(save, "Saving…"); } },
+    ...content, h("div", { className: "actions" }, h("button", { className: "primary" }, "Save"), ...others), result);
+  return { form, run };
+}
+
+function aiSettings(settings: ToolSettings): Child[] {
+  let { ai } = settings;
+  const provider = h("select", {}, h("option", { value: "openrouter" }, "OpenRouter"), h("option", { value: "other" }, "Other, or a model on this computer"));
+  provider.value = ai.provider;
+  const url = h("input", { type: "url", value: ai.url, placeholder: "http://localhost:11434/v1" });
+  const key = h("input", { type: "password", autocomplete: "off", spellcheck: false });
+  const names = h("datalist", { id: "ai-models" }), model = h("input", { value: ai.model, required: true, spellcheck: false });
+  model.setAttribute("list", names.id);
+  const urlField = field("Address of its API, in the format of OpenAI", url), modelHint = h("p", { className: "hint" }), keyHint = h("p", { className: "hint" });
+  let hasKey = ai.hasKey, savedUrl = ai.provider === "other" ? ai.url : "";
+  const isOther = () => provider.value === "other";
+  const sameProvider = () => (isOther() ? url.value.trim() : "") === savedUrl;
+  const show = () => {
+    urlField.hidden = !isOther();
+    url.required = isOther();
+    key.placeholder = hasKey && sameProvider() ? "Saved. Type another one to replace it" : isOther() ? "Often not needed on this computer" : "sk-or-…";
+    remove.hidden = !hasKey;
+    keyHint.textContent = `${isOther() ? "" : "Create one on openrouter.ai, under Keys, and give it a spending limit there. "}The key stays on this computer, outside your worlds: ${ai.file}`;
+    modelHint.textContent = isOther() ? "Its name, as the provider writes it." : "Its name on openrouter.ai, such as openrouter/free, which picks a free model. Start typing to see the others.";
+  };
+  const fields = () => ({ provider: provider.value, url: url.value, key: key.value, model: model.value });
+  const loadModels = async () => {
+    try { names.replaceChildren(...(await api<string[]>("tool/ai/models", fields())).map((id) => h("option", { value: id }))); }
+    catch { names.replaceChildren(); } // one can still type the name
+  };
+  const saved = (next: ToolSettings) => {
+    hasKey = next.ai.hasKey;
+    savedUrl = next.ai.provider === "other" ? next.ai.url : "";
+    ({ ai } = Object.assign(settings, next));
+    key.value = "";
+    if (isOther()) url.value = next.ai.url;
+    show();
+  };
+  const test = h("button", { type: "button", onclick: () => {
+    if (form.reportValidity()) void run(async () => { await api("tool/ai/test", fields()); return "It works. Save to use it."; }, "Asking the model…");
+  } }, "Test");
+  const remove = h("button", { type: "button", onclick: () => void run(async () => {
+    saved(await api<ToolSettings>("tool/ai", { ...fields(), key: "", removeKey: true }));
+    return "The key is removed from this computer. It still works elsewhere until you delete it at the provider.";
+  }, "Removing…") }, "Remove the key");
+  const { form, run } = settingsForm([
+    h("p", {}, "Optional. With it, “Write with AI” drafts the text of a card from your idea. You read it before it goes into the card."),
+    field("Provider", provider), urlField,
+    h("div", { className: "field" }, field("API key", key), keyHint),
+    h("div", { className: "field" }, field("Model", model), names, modelHint),
+    h("p", { className: "hint" }, "What you ask is sent to this provider, with the card, the cards that contain it and the card of the world. None of your texts is sent before that. The provider may charge for each request, even a test."),
+  ], async () => {
+    saved(await api<ToolSettings>("tool/ai", fields()));
+    return ai.ready ? "Saved. “Write with AI” is at the top of each card." : "Saved. It still needs a key.";
+  }, test, remove);
+  provider.onchange = url.onchange = () => { show(); void loadModels(); };
+  key.onchange = () => { if (isOther()) void loadModels(); };
+  show();
+  if (!isOther() || url.value) void loadModels();
+  return [form];
+}
+
+function networkSettings(settings: ToolSettings): Child[] {
+  const { file, saved, error, needsRestart, addresses, refused } = settings.network;
+  if (!saved) return [h("p", { className: "form-error" }, `The file of the settings cannot be read: ${error}`), h("p", {}, "Correct it by hand, or delete it to start again from the default settings."), h("div", { className: "path" }, file)];
+  const listen = h("input", { type: "checkbox", checked: saved.listen });
+  const address = h("input", { value: saved.address, required: true }), port = h("input", { type: "number", min: "1", max: "65535", required: true, value: String(saved.port) });
+  const lines = (text: string) => [...new Set(text.split(/[\n,]/).map((l) => l.trim()).filter(Boolean))];
+  const whitelist = h("textarea", { rows: 4, value: saved.whitelist.join("\n"), placeholder: "192.168.1.20" }), hosts = h("textarea", { rows: 2, value: saved.hosts.join("\n"), placeholder: "lore.example.com" });
+  const others = refused.filter((ip) => !saved.whitelist.includes(ip));
+  const restart = "Close the window of Lore Builder and start it again to apply the changes.";
+  const { form } = settingsForm([
+    h("p", {}, "By default, only this computer can open the editor. You can also open it from your phone or another computer of your network."),
+    needsRestart && h("p", { className: "banner" }, restart),
+    h("label", { className: "checkbox" }, listen, "Let the devices below open the editor"),
+    h("div", { className: "field" }, field("Allowed devices, one address or range per line", whitelist),
+      h("p", { className: "hint" }, "Each of them can change and delete your worlds, and use your AI provider. Only add devices you trust. To find the address of a device, open the editor on it: it is refused, and shows its address."),
+      ...others.map((ip) => h("p", { className: "hint" }, `Refused since the start: ${ip} `, h("button", { type: "button", onclick: (e: Event) => {
+        whitelist.value = [...lines(whitelist.value), ip].join("\n");
+        (e.target as HTMLElement).parentElement!.remove();
+      } }, "Allow this device")))),
+    h("details", { open: saved.hosts.length > 0 || saved.address !== "0.0.0.0" || saved.port !== 4545 }, h("summary", {}, "Advanced"),
+      h("div", { className: "row" },
+        field("Listen on", address), field("Port", port)),
+      h("p", { className: "hint" }, `0.0.0.0 means all the networks of this computer${addresses.length ? `: ${addresses.join(", ")}` : ""}.`),
+      h("div", { className: "field" }, field("Names given by a tunnel or a proxy, one per line", hosts),
+        h("p", { className: "hint" }, "Through a tunnel, every visitor looks like this computer, so the list of devices stops nobody. The tunnel must ask for a login, or anyone on the internet can change and delete your worlds."))),
+    h("div", { className: "path" }, `Saved in ${file}, which you can also edit by hand.`),
+  ], async () => {
+    const next = await api<ToolSettings>("tool/network", { listen: listen.checked, address: address.value.trim(), port: port.valueAsNumber, whitelist: lines(whitelist.value), hosts: lines(hosts.value) });
+    Object.assign(settings, next);
+    const now = next.network.saved!;
+    if (!next.network.needsRestart) return "Saved.";
+    return `Saved. ${restart}${now.listen ? ` Then open ${listed((now.address === "0.0.0.0" ? addresses : [now.address]).map((ip) => `http://${ip}:${now.port}`), "or") || "the address of this computer"} on the other device.` : ""}`;
+  });
+  return [form];
 }
 
 // --- Start ---

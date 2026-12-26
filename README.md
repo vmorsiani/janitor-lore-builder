@@ -9,6 +9,7 @@ Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown car
 - Bots next to the world: write the character you chat with, field by field, then copy it or download it for SillyTavern
 - Export to SillyTavern too, as a World Info file
 - Import and export of the JanitorAI JSON that keeps every setting of your entries: ids, activation scripts, and even the settings this tool does not know
+- Optional: AI drafts a card from your idea, with your own API key or a model on your computer
 - No database and no account: it reads and writes your files, and only listens on your own machine, unless you let other devices in
 
 **Type a message to see which entries it triggers, and why:**
@@ -98,9 +99,23 @@ The **Bots** tab, above the filter, holds the characters you chat with. A bot is
 
 Bots are included in the backups, and a removed one goes to the trash can.
 
+## Write with AI
+
+Optional: without it, nothing changes and no text leaves your computer. **Write with AI**, at the top of a card, drafts its text from an idea in one sentence, or changes the text that is there. The suggestion is shown next to the current text. You can edit it, ask again, or take it with **Use this**, which puts it in the form. As with any change, it is only in the file once you **Save**.
+
+To set it up, open **Settings…** in the menu at the top left, then **AI**:
+
+- **Provider**: [OpenRouter](https://openrouter.ai), which gives access to many models with one key, some of them free. Or any other one that speaks the format of OpenAI, including a model on your own computer, with Ollama (`http://localhost:11434/v1`) or LM Studio (`http://localhost:1234/v1`).
+- **API key**: it is saved in `.lore-builder-ai.json` in your home folder, readable, so keep that file to yourself. It is never in a world, a backup or an export, and the page never gets it back. Set a spending limit at the provider.
+- **Model**: its name at the provider. **Test** sends it a very short question.
+
+What is sent: your request, the card, the cards that contain it and the card of the world. The window shows that text before you send it. The provider may charge for each request, and has its own rules on what it keeps and on what may be written.
+
 ## From another device
 
-By default, only your computer can open the editor. To open it from a phone or another computer of your network, edit `config.yaml`. It is created at the first start, next to the start script, or at the root of the repository with `npx lore start`.
+By default, only your computer can open the editor. **Settings… > Network**, in the menu at the top left, changes this. A device that was refused is listed there, so that you can allow it in one click. Only the computer that runs Lore Builder can change the settings.
+
+The same settings are in `config.yaml`, which you can also edit by hand. It is created at the first start, next to the start script, or at the root of the repository with `npx lore start`.
 
 1. Set `listen: true` and start Lore Builder again. Its window shows the address to open on the other device.
 2. Open that address there. The device is refused, and shows its own address.
@@ -112,7 +127,7 @@ By default, only your computer can open the editor. To open it from a phone or a
 
 If the page does not open at all, the firewall of your computer may be blocking the port, 4545 by default. `address` and `port` are in the same file.
 
-An allowed device can do everything you can: change and delete your worlds, and see the names of the folders of your computer. Only add devices you trust, on a network you trust: the connection is not encrypted.
+An allowed device can do everything you can: change and delete your worlds, see the names of the folders of your computer, and use your AI provider if you set one up. Only add devices you trust, on a network you trust: the connection is not encrypted.
 
 **Never open the port to the internet.** From outside, use a VPN, or a tunnel **that asks for a login**. Through a tunnel such as Cloudflare Tunnel, every visitor looks like the computer that runs the tunnel, so the whitelist stops nobody. Without a login, for example with Cloudflare Access, anyone could change or delete your worlds. Set up the login first, then add the name of the tunnel under `hosts`: other names are refused. If the tunnel runs on the same computer, `listen` can stay `false`.
 
