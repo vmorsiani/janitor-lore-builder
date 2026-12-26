@@ -115,11 +115,10 @@ export function withoutEmptyHeadings(text: string): string {
   return all.some((p) => p.empty) ? all.filter((p) => !p.empty).map((p) => text.slice(p.start, p.end)).join("").trim() : text;
 }
 
-/** The headings to write under: those offered above that are in the text or, without any text, those offered for these tags. */
+/** The headings to write under: those offered above that are in the text, then the missing ones for these tags. */
 export function headingsToFill(text: string, tags: string[]): Heading[] {
-  const there = [...headingsIn(text).keys()], known = Object.values(HEADINGS).flat();
-  if (there.length) return there.map((title) => known.find((h) => h.title.toLowerCase() === title)!);
-  return text.replace(new RegExp(LIST, "gi"), "").trim() ? [] : headingsFor(tags);
+  const there = [...headingsIn(text).keys()].map((title) => Object.values(HEADINGS).flat().find((h) => h.title.toLowerCase() === title)!);
+  return [...there, ...headingsFor(tags).filter((h) => !there.includes(h))];
 }
 
 /** Writes these headings the way they are offered above, when a line has only one of them in another form, such as **Overview:** */

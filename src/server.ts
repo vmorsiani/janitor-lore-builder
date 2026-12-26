@@ -169,7 +169,7 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
     "/api/world/restore": (b) => ({ root: restoreWorld(b.folder, recent) }),
   };
   const worldActions: Record<string, (universe: Universe, b: any, signal: AbortSignal) => unknown> = {
-    "/api/ai/context": (u, b) => aiContext(u, b.path, b.edit),
+    "/api/ai/context": (u, b) => aiContext(u, b.path, b.edit, b.sections !== false),
     "/api/ai/suggest": (u, b, signal) => suggestText(u, ai.read(), b, signal),
     "/api/preview": preview,
     "/api/save": (u, b) => saveCard(u, b.path, b.hash, b.edit),

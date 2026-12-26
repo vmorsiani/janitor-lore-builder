@@ -78,7 +78,7 @@ test("a suggestion is cleaned, keeps the lists, and writes nothing", async () =>
   const path = "factions/ferry-guild.md", before = universe.read(path);
   answer = says("<think>Hm.</think>\n```markdown\nA guild.\n```");
   const res = await post("ai/suggest", { path, idea: "Shorter" });
-  assert.deepEqual(await res.json(), { text: "A guild.\n\n{{children}}", cut: false, outside: false, keys: [] });
+  assert.deepEqual(await res.json(), { text: "A guild.\n\n{{children}}", cut: false, outside: false, missing: [], keys: [] });
   assert.equal(universe.read(path), before);
   assert.deepEqual([got.url, got.headers.authorization, got.body.model], ["/v1/chat/completions", `Bearer ${KEY}`, "m"]);
   assert.match(got.body.messages[0].content, /under 300 tokens/i);
@@ -91,20 +91,24 @@ test("the text goes into the sections of the card", async () => {
   const ask = async (body: string, reply: string) => { answer = says(reply); return suggestText(universe, store.read(), { path, edit: { fields: {}, body }, idea: "x" }); };
   const reply = "**Overview:**\nAn inn.\n\n### Atmosphere\nSmoke.\n\n## People\n\n## What happens here\nCards. People\npeople";
   const result = "## Overview\nAn inn.\n\n## Atmosphere\nSmoke.\n\n## What happens here\nCards. People\npeople";
-  for (const body of ["", sections, `Some text.\n\n${sections}`]) {
-    assert.deepEqual(await ask(body, reply), { text: result, cut: false, outside: false, keys: [] });
+  for (const body of ["", "Some text.", "## People\nOld.", sections, `Some text.\n\n${sections}`]) {
+    assert.deepEqual(await ask(body, reply), { text: result, cut: false, outside: false, missing: ["People"], keys: [] });
+    assert.match(got.body.messages[1].content, /in its sections: .*"## Overview"/);
+    if (body.startsWith("## People")) continue; // its own sections come first
     assert.match(got.body.messages[1].content, /## Overview\n\(what it is.*\n## Atmosphere\n/);
   }
   assert.equal((await ask(sections, `An inn.\n\n${sections}`)).outside, true);
   assert.equal((await ask(`{{children}}\n\n${sections}`, reply)).text, `{{children}}\n\n${result}`);
-  // Prose stays prose, and so does another heading.
-  assert.deepEqual(await ask("Some text.", "**Overview**"), { text: "**Overview**", cut: false, outside: false, keys: [] });
-  assert.doesNotMatch(got.body.messages[1].content, /The sections of its text/);
+  assert.deepEqual((await ask("", "An inn.")).missing.length, 4);
+  // Plain text when the user asks for it, and the headings of the user are left as they are.
+  answer = says("**Overview**");
+  assert.deepEqual(await suggestText(universe, store.read(), { path, idea: "x", sections: false }), { text: "**Overview**", cut: false, outside: false, missing: [], keys: [] });
+  assert.doesNotMatch(got.body.messages[1].content, /sections/);
 });
 
 test("keys and a short description come with the text, with a warning on the common ones", async () => {
   const path = "characters/odile-marsh.md", odile = universe.loadAll().find((c) => c.rel === path)!;
-  const ask = async (reply: string, reason?: string, at = path) => { answer = says(reply, reason); return suggestText(universe, store.read(), { path: at, idea: "x" }); };
+  const ask = async (reply: string, reason?: string, at = path) => { answer = says(reply, reason); return suggestText(universe, store.read(), { path: at, idea: "x", sections: false }); };
   const form = (keys: string) => `<text>\nA text.\n</text>\n<short>Keeps\n the lamp</short>\n<keys>\n${keys}\n</keys>`;
   const { text, summary, keys } = await ask(form(`- "Old Odile"\n${odile.keys[0]!.toUpperCase()}\nold odile\nferryman\nSaltmere\nlantern !\n/x/`));
   assert.deepEqual([text, summary], ["A text.", "Keeps the lamp"]);
@@ -114,8 +118,8 @@ test("keys and a short description come with the text, with a warning on the com
   assert.match(keys[2]!.warning!, /other cards|also a key/);
   assert.match(keys[3]!.warning!, /everyday word/);
   // Cut after the text, cut in it, and a model that forgets a part of the form.
-  assert.deepEqual(await ask("<text>\nA text.\n</text>\n<short>Ke", "length"), { text: "A text.", cut: false, outside: false, keys: [] });
-  assert.deepEqual(await ask("<text>\nA te", "length"), { text: "A te", cut: true, outside: false, keys: [] });
+  assert.deepEqual(await ask("<text>\nA text.\n</text>\n<short>Ke", "length"), { text: "A text.", cut: false, outside: false, missing: [], keys: [] });
+  assert.deepEqual(await ask("<text>\nA te", "length"), { text: "A te", cut: true, outside: false, missing: [], keys: [] });
   assert.equal((await ask("A text.\n<short>Short</short>")).text, "A text.");
   // The world is always there: no key, no list.
   const world = await ask(form("island"), "stop", "_index.md");

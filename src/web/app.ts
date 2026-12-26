@@ -10,7 +10,7 @@ import type { BuildResult } from "../core/export.js";
 import type { BotExport, SillyTavernResult } from "../core/sillytavern.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import { folderName, janitorFile, sillyTavernFile } from "../core/names.js";
-import { addHeadings, beforeHeadings, CHARACTERS, headingsFor, headingsIn, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag, withoutEmptyHeadings } from "../core/sections.js";
+import { addHeadings, beforeHeadings, CHARACTERS, headingsFor, headingsIn, headingsToFill, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag, withoutEmptyHeadings } from "../core/sections.js";
 import type { Trashed } from "../core/trash.js";
 import { ancestorsOf, DRAFTS, folderOf, INBOX, insideOf, isCardPath, isInside, parentOf, placeOf, topOf, WORLD_CARD } from "../core/tree.js";
 import type { FolderList, Opened, WorldInfo } from "../core/worlds.js";
@@ -1746,14 +1746,27 @@ async function writeWithAi(card: CardView) {
     return;
   }
   const { path } = card, text = bodyOf(card), isEmpty = !withoutEmptyHeadings(text).trim();
-  const toSort = headingsIn(text).size > 0 && beforeHeadings(text) !== "";
+  // As with "Insert sections": those of its type that it does not have yet are written too.
+  const hasSections = path !== WORLD_CARD && headingsToFill(text, tagsOf(card)).length > 0, toSort = hasSections && beforeHeadings(text) !== "";
+  const SORT = "Sort the text into the sections.", organize = h("input", { type: "checkbox", checked: hasSections });
   const draft = drafts.get(path), edit = draft && { fields: draft.fields, body: draft.body };
-  const context = await api<AiContext>("ai/context", { path, edit });
+  const contextNow = () => api<AiContext>("ai/context", { path, edit, sections: organize.checked });
+  const context = await contextNow();
   dismiss();
 
   const dialog = $<HTMLDialogElement>("dialog"), error = h("p", { className: "form-error", role: "alert" });
-  const idea = h("textarea", { rows: 2, required: true, autofocus: true, value: isEmpty ? String(value(card, "summary") ?? "") : toSort ? "Sort the text into the sections." : "",
+  const idea = h("textarea", { rows: 2, required: true, autofocus: true, value: isEmpty ? String(value(card, "summary") ?? "") : toSort ? SORT : "",
     placeholder: isEmpty ? "A retired smuggler who now teaches children to swim" : "Shorter, and give them a secret" });
+  const sent = h("pre", {}, context.text), sentSize = h("summary"), showSent = ({ names, text: all, tokens }: AiContext) => {
+    sent.textContent = all;
+    sentSize.textContent = `Sent to your AI provider: what you write above, and ${listed(names)} (~${tokens} tokens)`;
+  };
+  showSent(context);
+  organize.onchange = () => {
+    if (toSort && !organize.checked && idea.value === SORT) idea.value = "";
+    else if (toSort && organize.checked && !idea.value) idea.value = SORT;
+    void attempt(async () => showSent(await contextNow()));
+  };
   const suggestion = h("textarea", { id: "suggestion", rows: 12 }), size = h("span", { className: "mark" }), note = h("p", { className: "hint" });
   const countSize = () => { size.textContent = `~${tokensOf(suggestion.value)} tokens${tokensOf(suggestion.value) > state.maxTokens ? `, over the limit of ${state.maxTokens}` : ""}`; };
   suggestion.oninput = countSize;
@@ -1798,7 +1811,7 @@ async function writeWithAi(card: CardView) {
   };
   const show = () => {
     const busy = running !== undefined, again = !versions.hidden;
-    idea.disabled = suggestion.disabled = extras.disabled = write.disabled = use.disabled = busy;
+    idea.disabled = organize.disabled = suggestion.disabled = extras.disabled = write.disabled = use.disabled = busy;
     write.textContent = busy ? "Writing…" : again ? "Try again" : "Write";
     write.className = again ? "" : "primary push";
     use.hidden = !again;
@@ -1809,12 +1822,13 @@ async function writeWithAi(card: CardView) {
     error.textContent = note.textContent = "";
     show();
     try {
-      const result = await api<Suggestion>("ai/suggest", { path, edit, idea: idea.value }, mine.signal);
+      const result = await api<Suggestion>("ai/suggest", { path, edit, idea: idea.value, sections: organize.checked }, mine.signal);
       suggestion.value = result.text;
       versions.hidden = false;
       dialog.classList.add("wide");
       note.textContent = result.cut ? "The answer was cut before its end. Try again, or finish it yourself."
-        : result.outside ? "The model left some text outside the sections. Try again, or move it yourself." : "";
+        : result.outside ? "The model left some text outside the sections. Try again, or move it yourself."
+        : result.missing.length ? `The model wrote nothing for ${listed(result.missing)}. Try again, or add it yourself.` : "";
       showExtras(result);
       countSize();
     } catch (e) {
@@ -1826,7 +1840,8 @@ async function writeWithAi(card: CardView) {
   dialog.replaceChildren(h("form", { onsubmit: (e: Event) => { e.preventDefault(); void send(); } },
     h("h2", {}, `Write ${nameOf(card)} with AI`),
     field(isEmpty ? "Your idea" : "What to change", idea),
-    h("details", {}, h("summary", {}, `Sent to your AI provider: what you write above, and ${listed(context.names)} (~${context.tokens} tokens)`), h("pre", {}, context.text)),
+    hasSections && h("label", { className: "checkbox" }, organize, "Organize into sections"),
+    h("details", {}, sentSize, sent),
     versions, extras, note, error,
     h("div", { className: "actions" }, use, write, cancel)));
   dialog.showModal();

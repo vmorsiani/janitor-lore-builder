@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { type Card, LoreError, tokens } from "./card.js";
 import { applyEdit, type Edit } from "./edit.js";
 import { isGenerated, listsOf, parentsOf, render } from "./export.js";
-import { addList, beforeHeadings, headingsToFill, LIST, typeOf, withHeadings, withoutEmptyHeadings } from "./sections.js";
+import { addList, beforeHeadings, headingsIn, headingsToFill, LIST, typeOf, withHeadings, withoutEmptyHeadings } from "./sections.js";
 import { settingsFolder } from "./settings-folder.js";
 import { matches } from "./sim.js";
 import type { Universe } from "./universe.js";
@@ -136,12 +136,14 @@ function cardsFor(universe: Universe, path: string, edit?: Edit): { card: Card; 
   return { card: cards[i]!, cards };
 }
 
+const headingsOf = (card: Card, sections: boolean) => (sections && !card.isWorld ? headingsToFill(card.body, card.tags) : []);
+
 /** The card, those that contain it and the one of the world, with the unsaved changes of the page. */
-export function aiContext(universe: Universe, path: string, edit?: Edit): AiContext {
+export function aiContext(universe: Universe, path: string, edit?: Edit, sections = true): AiContext {
   const { card, cards } = cardsFor(universe, path, edit);
   const around = [...cards.filter((c) => c.isWorld && c !== card), ...parentsOf(card, cards).reverse()];
   const lists = isGenerated(card) ? Object.entries(listsOf(card, cards)) : [];
-  const headings = card.isWorld ? [] : headingsToFill(card.body, card.tags);
+  const headings = headingsOf(card, sections);
   const parts = [
     ...around.map((c) => `<entry name="${c.name}">\n${render(c, cards) || "(no text)"}\n</entry>`),
     `The entry to write:\nName: ${card.name}\nType: ${card.isWorld ? "the world itself" : typeOf(card.tags).label}`
@@ -184,6 +186,8 @@ export interface Suggestion {
   cut: boolean;
   /** Some of the text is not in the sections of the card. */
   outside: boolean;
+  /** The sections that the answer left out. */
+  missing: string[];
   /** Another short description, if there is one. */
   summary?: string;
   /** Keys that the card does not have. */
@@ -210,12 +214,12 @@ function suggestedKeys(lines: string, card: Card, cards: Card[], generic: Set<st
 }
 
 /** Asks for a text for a card, with a short description and keys. It is only a suggestion: nothing is written. */
-export async function suggestText(universe: Universe, settings: AiSettings, { path, edit, idea }: { path: string; edit?: Edit; idea: string }, signal?: AbortSignal): Promise<Suggestion> {
+export async function suggestText(universe: Universe, settings: AiSettings, { path, edit, idea, sections = true }: { path: string; edit?: Edit; idea: string; sections?: boolean }, signal?: AbortSignal): Promise<Suggestion> {
   if (typeof idea !== "string" || !idea.trim()) throw new LoreError("Say what you want first.");
-  const { card, cards } = cardsFor(universe, path, edit), config = universe.config(), headings = card.isWorld ? [] : headingsToFill(card.body, card.tags), context = aiContext(universe, path, edit);
+  const { card, cards } = cardsFor(universe, path, edit), config = universe.config(), headings = headingsOf(card, sections), context = aiContext(universe, path, edit, sections);
   const { text, cut } = await complete(settings, [
     { role: "system", content: instructions(config.maxTokens, !card.isWorld) },
-    { role: "user", content: `${context.text}\n\nThe request:\n${idea.trim()}` },
+    { role: "user", content: `${context.text}\n\nThe request:\n${idea.trim()}${headings.length ? `\n\nWrite the text in its sections: ${headings.map((h) => `"## ${h.title}"`).join(", ")}.` : ""}` },
   ], signal);
   const answer = /^```\w*\n([\s\S]*?)\n```$/.exec(text)?.[1] ?? text;
   const part = (name: string) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "i").exec(answer)?.[1]?.trim();
@@ -227,6 +231,7 @@ export async function suggestText(universe: Universe, settings: AiSettings, { pa
   const written = withoutEmptyHeadings(withHeadings(fenced, headings));
   return {
     text: lost.reduce((all, list) => addList(all, list), written), cut: cut && !whole, outside: headings.length > 0 && beforeHeadings(written) !== "",
+    missing: headings.filter((h) => !headingsIn(written).has(h.title.toLowerCase())).map((h) => h.title),
     ...(summary && summary !== card.summary && { summary }),
     keys: card.isWorld ? [] : suggestedKeys(part("keys") ?? "", card, cards, config.genericKeys),
   };

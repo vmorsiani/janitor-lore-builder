@@ -101,7 +101,7 @@ Bots are included in the backups, and a removed one goes to the trash can.
 
 ## Write with AI
 
-Optional: without it, nothing changes and no text leaves your computer. **Write with AI**, at the top of a card, drafts its text from an idea in one sentence, or changes the text that is there. If the card has sections, such as Overview or Atmosphere, it writes into them. An empty character or location gets them too. It also proposes a short description and more keys, with a warning on those that may trigger too often: tick the ones you want. The suggestion is shown next to the current text. You can edit it, ask again, or take it with **Use this**, which puts it in the form. As with any change, it is only in the file once you **Save**.
+Optional: without it, nothing changes and no text leaves your computer. **Write with AI**, at the top of a card, drafts its text from an idea in one sentence, or changes the text that is there. A character or a location is written in sections, such as Overview and Atmosphere: untick **Organize into sections** to keep plain text. It also proposes a short description and more keys, with a warning on those that may trigger too often: tick the ones you want. The suggestion is shown next to the current text. You can edit it, ask again, or take it with **Use this**, which puts it in the form. As with any change, it is only in the file once you **Save**.
 
 To set it up, open **Settings…** in the menu at the top left, then **AI**:
 
