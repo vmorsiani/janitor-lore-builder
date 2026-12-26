@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { backUp } from "../core/backup.js";
+import { upgrade } from "../core/upgrade.js";
 import { build } from "../core/export.js";
 import { deleteWorld, restoreWorld } from "../core/deleted.js";
 import { importJson } from "../core/import.js";
@@ -106,6 +107,25 @@ test("settings are saved with their comments", () => {
   assert.deepEqual([name, maxTokens, [...genericKeys]], ["B", 200, ["sea", "no"]]);
   assert.match(readFileSync(u.settings, "utf8"), /# Words too common/);
   assert.throws(() => saveSettings(u, { name: "", maxTokens: 200, genericKeys: [] }), /a name/);
+});
+
+test("a world follows the limit of the tool, unless it has its own", () => {
+  const u = createWorld("Limit", join(dir, "limit")), save = (maxTokens: number | null) => saveSettings(u, { name: "Limit", maxTokens, genericKeys: [] });
+  assert.deepEqual([u.config().maxTokens, u.config().ownMaxTokens], [400, undefined]);
+  save(250);
+  assert.deepEqual([u.config().maxTokens, u.config().ownMaxTokens], [250, 250]);
+  save(null);
+  assert.equal(u.config().ownMaxTokens, undefined);
+  // The former default was written in every world. Another limit was chosen.
+  for (const [old, limit] of [[300, 400], [350, 350]]) {
+    writeFileSync(u.settings, `name: Limit\n# Warn\nmax_tokens: ${old}\n# Words\ngeneric_keys: [sea]\nlayout: 3\n`);
+    assert.equal(upgrade(u), undefined);
+    assert.equal(u.config().maxTokens, limit);
+    assert.match(readFileSync(u.settings, "utf8"), /# Words\ngeneric_keys: \[sea\]\nlayout: 4/);
+  }
+  save(300);
+  assert.equal(upgrade(u), undefined);
+  assert.equal(u.config().maxTokens, 300);
 });
 
 test("recent worlds: latest first, without the ones that are gone", () => {

@@ -4,9 +4,11 @@ import { BlockList, isIP } from "node:net";
 import { networkInterfaces } from "node:os";
 import { isMap, isScalar, isSeq, parse, parseDocument, type Scalar, stringify } from "yaml";
 import { LoreError, sameValue } from "./card.js";
-import { writeAtomic } from "./universe.js";
+import { Universe, writeAtomic } from "./universe.js";
 
 export interface Config {
+  /** The limit for a card, in tokens, in the worlds that do not have their own. */
+  max_tokens: number;
   listen: boolean;
   address: string;
   port: number;
@@ -16,9 +18,13 @@ export interface Config {
   hosts: string[];
 }
 
-export const DEFAULTS: Config = { listen: false, address: "0.0.0.0", port: 4545, whitelist: [], hosts: [] };
+export const DEFAULTS: Config = { max_tokens: Universe.defaultMaxTokens, listen: false, address: "0.0.0.0", port: 4545, whitelist: [], hosts: [] };
 
 export const TEMPLATE = `# The settings of Lore Builder. Start it again after a change.
+
+# Warn when a card is longer than this (estimate: 4 characters = 1 token), and ask AI to stay under it.
+# A world can have its own limit: max_tokens in its world.yaml, or World settings in the editor.
+max_tokens: ${DEFAULTS.max_tokens}
 
 # false: only this computer can open the editor.
 # true: the devices of the whitelist can open it too.
@@ -77,6 +83,7 @@ export function parseConfig(text: string): { config: Config; warnings: string[] 
   // A setting left empty has its default value.
   const given = Object.fromEntries(Object.entries(data as object).filter(([, v]) => v !== null));
   const config = { ...DEFAULTS, ...given } as Config;
+  if (!Number.isInteger(config.max_tokens) || config.max_tokens < 1) throw new LoreError("max_tokens must be a whole number above 0");
   if (typeof config.listen !== "boolean") throw new LoreError("listen must be true or false");
   if (typeof config.address !== "string" || !isIP(config.address)) throw new LoreError("address must be an IP address of this computer, or 0.0.0.0");
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) throw new LoreError("port must be a number from 1 to 65535");
@@ -131,9 +138,10 @@ function withSetting(text: string, key: string, next: string | number | boolean 
 /** Changes the settings in the file. Its comments, and what this version does not know, are kept. */
 export function saveConfig(path: string, changes: Partial<Config>): Config {
   let text = existsSync(path) ? readFileSync(path, "utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n") : TEMPLATE;
-  const now = parseConfig(text).config, wanted = parseConfig(stringify({ ...now, ...changes })).config; // refuses a wrong setting
+  const now = parseConfig(text).config, given = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
+  const wanted = parseConfig(stringify({ ...now, ...given })).config; // refuses a wrong setting
   const own = Object.values(networkInterfaces()).flatMap((all) => all ?? []).map((a) => a.address);
-  if (wanted.listen && !["0.0.0.0", "::", ...own].includes(wanted.address)) {
+  if (("listen" in given || "address" in given) && wanted.listen && !["0.0.0.0", "::", ...own].includes(wanted.address)) {
     throw new LoreError(`${wanted.address} is not an address of this computer. Use 0.0.0.0 for all its networks.`);
   }
   for (const key of Object.keys(DEFAULTS) as (keyof Config)[]) if (!sameValue(wanted[key], now[key])) text = withSetting(text, key, wanted[key]);

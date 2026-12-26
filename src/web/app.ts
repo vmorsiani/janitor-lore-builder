@@ -28,7 +28,7 @@ const LOGIC_LABELS: Record<string, string> = {
 /** Folder of the open world, from the address of the page. Empty on the start screen. */
 const worldRoot = new URLSearchParams(location.search).get("world") ?? "";
 
-let state: State = { name: "", root: "", maxTokens: 300, genericKeys: [], cards: [], invalid: [], sections: [], trash: [], bots: [], invalidBots: [], ai: { ready: false, canSetUp: false } };
+let state: State = { name: "", root: "", maxTokens: 400, defaultMaxTokens: 400, genericKeys: [], cards: [], invalid: [], sections: [], trash: [], bots: [], invalidBots: [], ai: { ready: false, canSetUp: false } };
 let preview: Preview = { problems: [], hits: [], total: 0, entries: 0, tokens: 0 };
 let openPath: string | undefined;
 /** Whether the trash can is shown instead of a card. */
@@ -1584,15 +1584,15 @@ async function openWorld() {
 
 async function worldSettings() {
   const name = h("input", { required: true, value: state.name });
-  const limit = h("input", { type: "number", min: "1", required: true, value: String(state.maxTokens) });
+  const limit = h("input", { type: "number", min: "1", value: String(state.ownMaxTokens ?? ""), placeholder: `${state.defaultMaxTokens}, the limit of Settings` });
   const generic = h("textarea", { rows: 3, value: state.genericKeys.join(", ") });
   await askUntilDone("World settings", "Save", [
     field("World name (its World card keeps its own name)", name),
-    field("Warn when an entry is longer than (tokens)", limit),
+    field("Limit for a card, in tokens. Empty: the one of Settings", limit),
     field("Words too common to be a key, separated by commas", generic),
   ], async () => {
     const genericKeys = [...new Set(generic.value.split(",").map((k) => k.trim()).filter(Boolean))];
-    await api("settings", { name: name.value, maxTokens: limit.valueAsNumber, genericKeys });
+    await api("settings", { name: name.value, maxTokens: limit.value === "" ? null : limit.valueAsNumber, genericKeys });
     await refresh();
   });
 }
@@ -1852,7 +1852,7 @@ const listed = (names: string[], and = "and") => names.length < 2 ? names.join()
 // --- Settings of the tool ---
 
 /** The sections of the page, in order. To add one, add its name here with what it shows. */
-const SETTINGS: Record<string, (settings: ToolSettings) => Child[]> = { AI: aiSettings, Network: networkSettings };
+const SETTINGS: Record<string, (settings: ToolSettings) => Child[]> = { AI: aiSettings, Cards: cardSettings, Network: networkSettings };
 
 async function openSettings(section = Object.keys(SETTINGS)[0]!) {
   let settings: ToolSettings;
@@ -1956,6 +1956,18 @@ function aiSettings(settings: ToolSettings): Child[] {
   show();
   if (!isOther() || url.value) void loadModels();
   return [form];
+}
+
+function cardSettings(settings: ToolSettings): Child[] {
+  const limit = h("input", { type: "number", min: "1", required: true, value: String(settings.cards.maxTokens) });
+  return [settingsForm([
+    h("div", { className: "field" }, field("Limit for a card, in tokens", limit),
+      h("p", { className: "hint" }, "The checks warn about a longer card, and AI is asked to stay under it. One token is about 4 characters. Several cards can be sent with the same message, so long ones fill the memory of the model sooner.")),
+    h("p", { className: "hint" }, "A world can have its own limit: World settings…, in the menu of the world."),
+  ], async () => {
+    Object.assign(settings, await api<ToolSettings>("tool/cards", { maxTokens: limit.valueAsNumber }));
+    return state.ownMaxTokens === undefined ? "Saved." : `Saved. ${state.name} keeps its own limit of ${state.ownMaxTokens}.`;
+  }).form];
 }
 
 function networkSettings(settings: ToolSettings): Child[] {

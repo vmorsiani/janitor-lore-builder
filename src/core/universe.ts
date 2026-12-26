@@ -4,7 +4,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { parse } from "yaml";
 import { Card, compare, formatCard, LoreError, parseCard } from "./card.js";
 
-export interface Config { name: string; genericKeys: Set<string>; maxTokens: number }
+/** `maxTokens` is the limit of the world or, without one, the one of the tool. `ownMaxTokens` is only the one of the world. */
+export interface Config { name: string; genericKeys: Set<string>; maxTokens: number; ownMaxTokens?: number }
 export interface Loaded { cards: Card[]; invalid: { path: string; message: string }[] }
 /** Ids known at the last import or build. `path` is missing when they come from lorebook.json. */
 export type KnownIds = Record<string, { name: string; path?: string }>;
@@ -21,6 +22,8 @@ export function writeAtomic(path: string, text: string | Uint8Array) {
 
 /** A universe folder: world.yaml (name and settings), world/ (the cards), bots/ and dist/ (the export). */
 export class Universe {
+  /** The limit for a card, in the worlds that do not have their own: max_tokens in config.yaml. */
+  static defaultMaxTokens = 400;
   readonly root: string;
   readonly settings: string;
   readonly world: string;
@@ -96,11 +99,13 @@ export class Universe {
       try { raw = parse(readFileSync(path, "utf8")) ?? {}; }
       catch (e) { throw new LoreError(`world.yaml: invalid YAML: ${(e as Error).message}`); }
     }
+    const own = typeof raw.max_tokens === "number" && raw.max_tokens > 0 ? raw.max_tokens : undefined;
     const generic = Array.isArray(raw.generic_keys) ? raw.generic_keys : [];
     return {
       name: raw.name ? String(raw.name) : basename(this.root),
       genericKeys: new Set(generic.map((k) => String(k).toLowerCase())),
-      maxTokens: typeof raw.max_tokens === "number" ? raw.max_tokens : 300,
+      maxTokens: own ?? Universe.defaultMaxTokens,
+      ...(own !== undefined && { ownMaxTokens: own }),
     };
   }
 

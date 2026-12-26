@@ -57,12 +57,18 @@ test("the key never goes back to the page, nor to another provider", async () =>
 
 test("the settings can only be changed from this computer", async () => {
   for (const headers of [{ "X-Forwarded-For": "203.0.113.7" }, { "CF-Connecting-IP": "203.0.113.7" }]) {
-    for (const path of ["tool/settings", "tool/ai", "tool/ai/test", "tool/ai/models", "tool/network"]) assert.equal((await post(path, {}, headers)).status, 403, path);
+    for (const path of ["tool/settings", "tool/ai", "tool/ai/test", "tool/ai/models", "tool/cards", "tool/folder", "tool/network"]) assert.equal((await post(path, {}, headers)).status, 403, path);
   }
   assert.equal(store.read().key, KEY);
   const { network } = (await (await post("tool/network", { listen: true, whitelist: ["192.168.1.20"] })).json()) as ToolSettings;
   assert.deepEqual([network.saved!.listen, network.saved!.whitelist, network.needsRestart], [true, ["192.168.1.20"], true]);
   assert.equal((await post("tool/network", { port: 0 })).status, 400);
+  // The limit for a card applies at once, and changes nothing else.
+  const next = (await (await post("tool/cards", { maxTokens: 500 })).json()) as ToolSettings;
+  assert.deepEqual([next.cards.maxTokens, next.network.saved!.max_tokens, next.network.saved!.whitelist], [500, 500, ["192.168.1.20"]]);
+  assert.equal(universe.config().maxTokens, 500);
+  assert.equal((await post("tool/cards", { maxTokens: 0 })).status, 400);
+  assert.equal((await post("tool/cards", { maxTokens: 400 })).status, 200);
 });
 
 test("the model gets the card, those that contain it and the world, with what is not saved", () => {
@@ -81,7 +87,7 @@ test("a suggestion is cleaned, keeps the lists, and writes nothing", async () =>
   assert.deepEqual(await res.json(), { text: "A guild.\n\n{{children}}", cut: false, outside: false, missing: [], keys: [] });
   assert.equal(universe.read(path), before);
   assert.deepEqual([got.url, got.headers.authorization, got.body.model], ["/v1/chat/completions", `Bearer ${KEY}`, "m"]);
-  assert.match(got.body.messages[0].content, /under 300 tokens/i);
+  assert.match(got.body.messages[0].content, /under 400 tokens/i);
   assert.match(got.body.messages[1].content, /Shorter$/);
   assert.equal((await post("ai/suggest", { path, idea: " " })).status, 400);
 });

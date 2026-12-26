@@ -65,13 +65,16 @@ function main(): number {
   const acceptIds = values["accept-ids"];
   if (values.help || !command) { console.log(HELP); return 0; }
 
+  const configFile = values.config ?? join(settingsFolder(), "config.yaml");
+  if (command !== "start" && existsSync(configFile)) Universe.defaultMaxTokens = loadConfig(configFile).config.max_tokens;
+
   switch (command) {
     case "start": {
       // Until 0.2, config.yaml was next to the start script, or at the root of the repository.
       const program = fileURLToPath(new URL("..", import.meta.url)), isZip = existsSync(join(program, "runtime"));
       const old = gatherSettings(values.config ? [] : [join(program, isZip ? ".." : "", "config.yaml")]);
       if (old) console.log(`Your settings are now in ${settingsFolder()}. ${old} is no longer read: you can delete it.`);
-      const configFile = values.config ?? join(settingsFolder(), "config.yaml"), { config, warnings } = loadConfig(configFile);
+      const { config, warnings } = loadConfig(configFile);
       for (const w of warnings) console.log(`warning ${configFile}: ${w}`);
       const port = values.port === undefined ? config.port : Number(values.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new LoreError(`Invalid port: ${values.port}`);

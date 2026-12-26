@@ -172,7 +172,7 @@ test("a world card from layout 2 keeps its export", () => {
   const settings = readFileSync(u.settings, "utf8"), before = exported();
   importJson(u, uploaded());
   replace("_index.md", "{{children:location}}", "{{children}}");
-  writeFileSync(u.settings, settings.replace("layout: 3", "layout: 2"));
+  writeFileSync(u.settings, settings.replace("layout: 4", "layout: 2"));
   writeFileSync(u.sync, readFileSync(u.sync, "utf8").replaceAll("{{children:location}}", "{{children}}"));
   const harbor = u.read(HARBOR);
   imported("Zone", ["areas"]); // not the folder of the first layout
@@ -887,7 +887,7 @@ test("a world with areas and places is converted, after a copy, without changing
 
   const copy = new Universe(backup);
   assert.deepEqual(copy.paths().map((p) => copy.read(p)), files);
-  assert.match(readFileSync(u.settings, "utf8"), /name: Isle # mine\nlayout: 3/);
+  assert.match(readFileSync(u.settings, "utf8"), /name: Isle # mine\nlayout: 4/);
   assert.equal(upgrade(u), undefined);
   // Nothing to convert: only marked, without a copy. Then a section that happens to be named "areas" is left alone.
   const other = join(dir, "plain");

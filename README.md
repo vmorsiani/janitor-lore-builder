@@ -237,6 +237,8 @@ The first worlds used to have areas (`areas/<name>/_index.md`) with places (`poi
 
 ## Limits
 
+The checks warn when a card is longer than 400 tokens. **Settings… > Cards** changes this limit for all the worlds, and **World settings…** for one of them (`max_tokens`, in `config.yaml` and in `world.yaml`).
+
 Tokens are estimated (4 characters = 1 token), always on the text as the model gets it, with its lists. The simulator imitates JanitorAI without guaranteeing the same behavior: it does not run scripts, treats a key as plain text even if it is a regular expression, and ignores scan depth, `minMessages`, `probability` and the token budget.
 
 ## Development

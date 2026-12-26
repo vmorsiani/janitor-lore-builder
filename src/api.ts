@@ -38,7 +38,10 @@ export interface State {
   name: string;
   /** Full path of the universe folder. */
   root: string;
+  /** The limit for a card: the one of the world, or else the default one. */
   maxTokens: number;
+  ownMaxTokens?: number;
+  defaultMaxTokens: number;
   genericKeys: string[];
   cards: CardView[];
   invalid: { path: string; message: string }[];
@@ -56,6 +59,7 @@ export interface State {
 /** The settings of the tool, which are not those of a world. */
 export interface ToolSettings {
   ai: AiView;
+  cards: { maxTokens: number };
   network: {
     /** The file of the settings. */
     file: string;

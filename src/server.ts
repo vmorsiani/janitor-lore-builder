@@ -55,8 +55,8 @@ function state(universe: Universe): Omit<State, "ai"> {
     }
   }
   const { bots, invalid: invalidBots } = listBots(universe);
-  const { name, maxTokens, genericKeys } = universe.config();
-  return { name, root: universe.root, maxTokens, genericKeys: [...genericKeys], cards, invalid, sections: sections(universe), trash: listTrash(universe), bots, invalidBots };
+  const { name, maxTokens, ownMaxTokens, genericKeys } = universe.config();
+  return { name, root: universe.root, maxTokens, ...(ownMaxTokens !== undefined && { ownMaxTokens }), defaultMaxTokens: Universe.defaultMaxTokens, genericKeys: [...genericKeys], cards, invalid, sections: sections(universe), trash: listTrash(universe), bots, invalidBots };
 }
 
 /** Checks and simulation, as if the open card's draft were saved. */
@@ -127,7 +127,9 @@ function refuse(req: IncomingMessage, res: ServerResponse, message: string) {
 /** Where the settings of the tool are. */
 export interface Files { configFile: string; ai?: AiStore }
 
-export function createLoreServer(recent = new RecentWorlds(), config: Config = DEFAULTS, { configFile, ai = new AiStore() }: Files = { configFile: "config.yaml" }) {
+export function createLoreServer(recent = new RecentWorlds(), startConfig: Config = DEFAULTS, { configFile, ai = new AiStore() }: Files = { configFile: "config.yaml" }) {
+  const config = { ...startConfig };
+  Universe.defaultMaxTokens = config.max_tokens;
   const isAllowed = deviceFilter(config), refused = new Set<string>();
   const listeners = new Map<ServerResponse, { universe: Universe; last: string }>();
   const timer = setInterval(() => {
@@ -148,7 +150,7 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
       network.saved = existsSync(configFile) ? parseConfig(readFileSync(configFile, "utf8")).config : config;
       network.needsRestart = !sameValue(network.saved, config);
     } catch (e) { network.error = (e as Error).message; }
-    return { ai: ai.view(), network };
+    return { ai: ai.view(), cards: { maxTokens: config.max_tokens }, network };
   };
   /** Only from this computer: another device must not read or change the settings of the tool, nor choose where the key goes. */
   const ownActions: Record<string, (b: any, signal: AbortSignal) => unknown> = {
@@ -157,6 +159,11 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
     "/api/tool/ai/test": async (b) => { await testAi(ai.with(b)); return {}; },
     "/api/tool/ai/models": (b) => listModels(ai.with(b)),
     "/api/tool/folder": ({ of }) => { openInBrowser(dirname(resolve(of === "ai" ? ai.view().file : configFile))); return {}; },
+    // The limit applies at once, unlike the network.
+    "/api/tool/cards": ({ maxTokens }) => {
+      Universe.defaultMaxTokens = config.max_tokens = saveConfig(configFile, { max_tokens: maxTokens }).max_tokens;
+      return settings();
+    },
     "/api/tool/network": ({ listen, address, port, whitelist, hosts }) => { saveConfig(configFile, { listen, address, port, whitelist, hosts }); return settings(); },
   };
 

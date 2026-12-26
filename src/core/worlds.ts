@@ -25,11 +25,10 @@ export interface DeletedWorld {
   from: string;
 }
 
-export interface Settings { name: string; maxTokens: number; genericKeys: string[] }
+/** Without `maxTokens`, the world follows the limit of the tool. */
+export interface Settings { name: string; maxTokens: number | null; genericKeys: string[] }
 
 const worldFile = (name: string) => `${stringify({ name }).trimEnd()}
-# Warn when an entry is longer than this (estimate: 4 characters = 1 token)
-max_tokens: 300
 # Words too common in this world to be used as a key or an exclusion
 generic_keys: []
 `;
@@ -93,13 +92,14 @@ export function openDemo(folder = defaultFolder()): string {
 /** Changes world.yaml, keeping its comments and any other field. */
 export function saveSettings(universe: Universe, { name, maxTokens, genericKeys }: Settings) {
   if (typeof name !== "string" || !name.trim()) throw new LoreError("Give the world a name.");
-  if (!Number.isInteger(maxTokens) || maxTokens < 1) throw new LoreError("The token limit must be a whole number above 0.");
+  if (maxTokens !== null && (!Number.isInteger(maxTokens) || maxTokens < 1)) throw new LoreError("The token limit must be a whole number above 0.");
   if (!Array.isArray(genericKeys) || genericKeys.some((k) => typeof k !== "string")) throw new LoreError("Invalid generic keys.");
   universe.config(); // refuses to touch an unreadable file
   const doc = parseDocument(readFileSync(universe.settings, "utf8"));
   if (!doc.contents) doc.contents = doc.createNode({}) as never;
   doc.set("name", name.trim());
-  doc.set("max_tokens", maxTokens);
+  if (maxTokens === null) doc.delete("max_tokens");
+  else doc.set("max_tokens", maxTokens);
   doc.set("generic_keys", doc.createNode(genericKeys, { flow: true }));
   writeAtomic(universe.settings, doc.toString({ lineWidth: 0 }));
 }

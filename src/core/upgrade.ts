@@ -2,6 +2,7 @@
  * Converts the worlds made with an earlier version. Before layout 2, they had areas/<area>/_index.md for an area and
  * areas/<area>/poi/*.md for its places, with their own placeholders. Both are now ordinary cards of locations/.
  * Before layout 3, {{children}} only listed the locations in the card of the world.
+ * Before layout 4, every world had max_tokens: 300, the default then. Without it, the world follows the limit of the tool.
  */
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +15,7 @@ import { insideOf, WORLD_CARD } from "./tree.js";
 import { type KnownIds, type Universe, writeAtomic } from "./universe.js";
 
 /** Kept in world.yaml. Without it, a world may have the first layout. */
-export const LAYOUT = 3;
+export const LAYOUT = 4;
 /** A text with the current placeholders. */
 const withLists = (text: string, path?: string) => path === WORLD_CARD
   ? text.replace(/\{\{(?:pois|areas|children)\}\}/g, listOf("location")) : text.replace(/\{\{(?:pois|areas)\}\}/g, CHILDREN);
@@ -40,13 +41,14 @@ export function upgrade(universe: Universe): string | undefined {
   const settings = parseDocument(readFileSync(universe.settings, "utf8"));
   const layout = Number(settings.get("layout") ?? 1), pathOf = layout < 2 ? newPath : (old: string) => old;
   if (layout >= LAYOUT) return;
-  const isOld = universe.paths().some((p) => { const text = universe.read(p); return pathOf(p) !== p || withLists(text, p) !== text; });
+  const isOld = layout < 3 && universe.paths().some((p) => { const text = universe.read(p); return pathOf(p) !== p || withLists(text, p) !== text; });
   let backup: string | undefined;
   if (isOld) {
     backup = backUp(universe);
     convert(universe, pathOf);
   }
   if (!settings.contents) settings.contents = settings.createNode({}) as never;
+  if (settings.get("max_tokens") === 300) settings.delete("max_tokens");
   settings.set("layout", LAYOUT);
   writeAtomic(universe.settings, settings.toString({ lineWidth: 0, flowCollectionPadding: false }));
   return backup;
