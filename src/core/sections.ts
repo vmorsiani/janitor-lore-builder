@@ -115,6 +115,24 @@ export function withoutEmptyHeadings(text: string): string {
   return all.some((p) => p.empty) ? all.filter((p) => !p.empty).map((p) => text.slice(p.start, p.end)).join("").trim() : text;
 }
 
+/** The headings to write under: those offered above that are in the text or, without any text, those offered for these tags. */
+export function headingsToFill(text: string, tags: string[]): Heading[] {
+  const there = [...headingsIn(text).keys()], known = Object.values(HEADINGS).flat();
+  if (there.length) return there.map((title) => known.find((h) => h.title.toLowerCase() === title)!);
+  return text.replace(new RegExp(LIST, "gi"), "").trim() ? [] : headingsFor(tags);
+}
+
+/** Writes these headings the way they are offered above, when a line has only one of them in another form, such as **Overview:** */
+export function withHeadings(text: string, headings: Heading[]): string {
+  return text.replace(/^[ \t]*(#{1,6}[ \t]+)?(\*\*|__)?([^\n*_]+?):?(\*\*|__)?:?[ \t]*$/gm, (line, hashes, bold, title: string) => {
+    const heading = headings.find((h) => h.title.toLowerCase() === title.trim().toLowerCase());
+    return heading && (hashes || bold) ? `## ${heading.title}` : line;
+  });
+}
+
+/** What is written before the first heading, without the lists. */
+export const beforeHeadings = (text: string) => text.slice(0, parts(text)[0]!.end).replace(new RegExp(LIST, "gi"), "").trim();
+
 /** Adds the missing headings at the end. `cursor` is where to write under the first one. */
 export function addHeadings(text: string, headings: Heading[]): { text: string; cursor: number } {
   const there = headingsIn(text), missing = headings.filter((h) => !there.has(h.title.toLowerCase()));

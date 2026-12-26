@@ -10,7 +10,7 @@ import type { BuildResult } from "../core/export.js";
 import type { BotExport, SillyTavernResult } from "../core/sillytavern.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import { folderName, janitorFile, sillyTavernFile } from "../core/names.js";
-import { addHeadings, CHARACTERS, headingsFor, headingsIn, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag, withoutEmptyHeadings } from "../core/sections.js";
+import { addHeadings, beforeHeadings, CHARACTERS, headingsFor, headingsIn, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag, withoutEmptyHeadings } from "../core/sections.js";
 import type { Trashed } from "../core/trash.js";
 import { ancestorsOf, DRAFTS, folderOf, INBOX, insideOf, isCardPath, isInside, parentOf, placeOf, topOf, WORLD_CARD } from "../core/tree.js";
 import type { FolderList, Opened, WorldInfo } from "../core/worlds.js";
@@ -1746,12 +1746,13 @@ async function writeWithAi(card: CardView) {
     return;
   }
   const { path } = card, text = bodyOf(card), isEmpty = !withoutEmptyHeadings(text).trim();
+  const toSort = headingsIn(text).size > 0 && beforeHeadings(text) !== "";
   const draft = drafts.get(path), edit = draft && { fields: draft.fields, body: draft.body };
   const context = await api<AiContext>("ai/context", { path, edit });
   dismiss();
 
   const dialog = $<HTMLDialogElement>("dialog"), error = h("p", { className: "form-error", role: "alert" });
-  const idea = h("textarea", { rows: 2, required: true, autofocus: true, value: isEmpty ? String(value(card, "summary") ?? "") : "",
+  const idea = h("textarea", { rows: 2, required: true, autofocus: true, value: isEmpty ? String(value(card, "summary") ?? "") : toSort ? "Sort the text into the sections." : "",
     placeholder: isEmpty ? "A retired smuggler who now teaches children to swim" : "Shorter, and give them a secret" });
   const suggestion = h("textarea", { id: "suggestion", rows: 12 }), size = h("span", { className: "mark" }), note = h("p", { className: "hint" });
   const countSize = () => { size.textContent = `~${tokensOf(suggestion.value)} tokens${tokensOf(suggestion.value) > state.maxTokens ? `, over the limit of ${state.maxTokens}` : ""}`; };
@@ -1789,11 +1790,12 @@ async function writeWithAi(card: CardView) {
     error.textContent = note.textContent = "";
     show();
     try {
-      const result = await api<{ text: string; cut: boolean }>("ai/suggest", { path, edit, idea: idea.value }, mine.signal);
+      const result = await api<{ text: string; cut: boolean; outside: boolean }>("ai/suggest", { path, edit, idea: idea.value }, mine.signal);
       suggestion.value = result.text;
       versions.hidden = false;
       dialog.classList.add("wide");
-      note.textContent = result.cut ? "The answer was cut before its end. Try again, or finish it yourself." : "";
+      note.textContent = result.cut ? "The answer was cut before its end. Try again, or finish it yourself."
+        : result.outside ? "The model left some text outside the sections. Try again, or move it yourself." : "";
       countSize();
     } catch (e) {
       if (!mine.signal.aborted) error.textContent = e instanceof TypeError ? "Lore Builder does not answer. Is it still running?" : (e as Error).message;

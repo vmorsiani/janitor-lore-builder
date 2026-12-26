@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { type Card, LoreError, tokens } from "./card.js";
 import { applyEdit, type Edit } from "./edit.js";
 import { isGenerated, listsOf, parentsOf, render } from "./export.js";
-import { LIST, typeOf } from "./sections.js";
+import { addList, beforeHeadings, headingsToFill, LIST, typeOf, withHeadings, withoutEmptyHeadings } from "./sections.js";
 import type { Universe } from "./universe.js";
 
 export const OPENROUTER = "https://openrouter.ai/api/v1";
@@ -139,12 +139,14 @@ export function aiContext(universe: Universe, path: string, edit?: Edit): AiCont
   const { card, cards } = cardsFor(universe, path, edit);
   const around = [...cards.filter((c) => c.isWorld && c !== card), ...parentsOf(card, cards).reverse()];
   const lists = isGenerated(card) ? Object.entries(listsOf(card, cards)) : [];
+  const headings = card.isWorld ? [] : headingsToFill(card.body, card.tags);
   const parts = [
     ...around.map((c) => `<entry name="${c.name}">\n${render(c, cards) || "(no text)"}\n</entry>`),
     `The entry to write:\nName: ${card.name}\nType: ${card.isWorld ? "the world itself" : typeOf(card.tags).label}`
       + (card.summary ? `\nShort description: ${card.summary}` : "") + (card.keys.length ? `\nKeys: ${card.keys.join(", ")}` : ""),
     ...lists.map(([placeholder, list]) => `${placeholder} stands for this list:\n${list || "(empty)"}`),
-    `Its current text:\n<text>\n${card.body.trim() || "(empty)"}\n</text>`,
+    `Its current text:\n<text>\n${withoutEmptyHeadings(card.body).trim() || "(empty)"}\n</text>`,
+    ...(headings.length ? [`The sections of its text, in this order, with what each one is about:\n${headings.map((h) => `## ${h.title}\n(${h.hint})`).join("\n")}`] : []),
   ];
   const text = parts.join("\n\n");
   return { names: [card.name, ...around.map((c) => c.name).reverse()], text, tokens: tokens(text) };
@@ -154,17 +156,18 @@ const instructions = (limit: number) => `You write entries of a lorebook for rol
 
 - Write facts that help to play: what it is, what makes it particular, what one can notice. Be concrete, and avoid clichés.
 - Agree with the other entries. They are only context: do not repeat them.
-- Stay under ${limit} tokens, about ${Math.round(limit * 0.7)} words. Shorter is better.
+- Stay under ${limit} tokens for the whole text, headings included, about ${Math.round(limit * 0.7)} words. Shorter is better.
 - Write in the language of the current text. If it is empty, use the language of the other entries, whatever the language of the request.
 - If the current text is not empty, change only what the request is about.
-- Keep the Markdown headings of the current text, and fill in the empty ones.
+- If sections are given, write under every one of them, with its heading exactly as given, such as "## Name", and without its description. Nothing goes before the first heading or outside the sections: move what the current text has there into the section it belongs to. Do not say the same thing in two sections.
+- If no sections are given, keep the form of the current text, with its headings if it has some.
 - Keep every {{…}} exactly as it is, on its own line if it is on its own line. Never write what {{user}} does, says or feels.
 - Reply with the new text of the entry only: no title, no comment, no code block.`;
 
 /** Asks for a text for a card. It is only a suggestion: nothing is written. */
 export async function suggestText(universe: Universe, settings: AiSettings, { path, edit, idea }: { path: string; edit?: Edit; idea: string }, signal?: AbortSignal) {
   if (typeof idea !== "string" || !idea.trim()) throw new LoreError("Say what you want first.");
-  const { card } = cardsFor(universe, path, edit), context = aiContext(universe, path, edit);
+  const { card } = cardsFor(universe, path, edit), headings = card.isWorld ? [] : headingsToFill(card.body, card.tags), context = aiContext(universe, path, edit);
   const { text, cut } = await complete(settings, [
     { role: "system", content: instructions(universe.config().maxTokens) },
     { role: "user", content: `${context.text}\n\nThe request:\n${idea.trim()}` },
@@ -172,5 +175,6 @@ export async function suggestText(universe: Universe, settings: AiSettings, { pa
   const fenced = /^```\w*\n([\s\S]*?)\n```$/.exec(text)?.[1] ?? text;
   // A list that the model forgot would take the cards inside out of the text.
   const lost = [...new Set(card.body.match(new RegExp(LIST, "gi")) ?? [])].filter((list) => !fenced.includes(list));
-  return { text: [fenced.trim(), ...lost].join("\n\n"), cut };
+  const written = withoutEmptyHeadings(withHeadings(fenced.trim(), headings));
+  return { text: lost.reduce((all, list) => addList(all, list), written), cut, outside: headings.length > 0 && beforeHeadings(written) !== "" };
 }

@@ -78,12 +78,28 @@ test("a suggestion is cleaned, keeps the lists, and writes nothing", async () =>
   const path = "factions/ferry-guild.md", before = universe.read(path);
   answer = says("<think>Hm.</think>\n```markdown\nA guild.\n```");
   const res = await post("ai/suggest", { path, idea: "Shorter" });
-  assert.deepEqual(await res.json(), { text: "A guild.\n\n{{children}}", cut: false });
+  assert.deepEqual(await res.json(), { text: "A guild.\n\n{{children}}", cut: false, outside: false });
   assert.equal(universe.read(path), before);
   assert.deepEqual([got.url, got.headers.authorization, got.body.model], ["/v1/chat/completions", `Bearer ${KEY}`, "m"]);
   assert.match(got.body.messages[0].content, /under 300 tokens/i);
   assert.match(got.body.messages[1].content, /Shorter$/);
   assert.equal((await post("ai/suggest", { path, idea: " " })).status, 400);
+});
+
+test("the text goes into the sections of the card", async () => {
+  const path = "locations/harbor/drowned-bell.md", sections = "## Overview\n\n\n## Atmosphere\n\n\n## People\n\n\n## What happens here\n";
+  const ask = async (body: string, reply: string) => { answer = says(reply); return suggestText(universe, store.read(), { path, edit: { fields: {}, body }, idea: "x" }); };
+  const reply = "**Overview:**\nAn inn.\n\n### Atmosphere\nSmoke.\n\n## People\n\n## What happens here\nCards. People\npeople";
+  const result = "## Overview\nAn inn.\n\n## Atmosphere\nSmoke.\n\n## What happens here\nCards. People\npeople";
+  for (const body of ["", sections, `Some text.\n\n${sections}`]) {
+    assert.deepEqual(await ask(body, reply), { text: result, cut: false, outside: false });
+    assert.match(got.body.messages[1].content, /## Overview\n\(what it is.*\n## Atmosphere\n/);
+  }
+  assert.equal((await ask(sections, `An inn.\n\n${sections}`)).outside, true);
+  assert.equal((await ask(`{{children}}\n\n${sections}`, reply)).text, `{{children}}\n\n${result}`);
+  // Prose stays prose, and so does another heading.
+  assert.deepEqual(await ask("Some text.", "**Overview**"), { text: "**Overview**", cut: false, outside: false });
+  assert.doesNotMatch(got.body.messages[1].content, /The sections of its text/);
 });
 
 test("an error of the provider is explained, without the key", async () => {
