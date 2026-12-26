@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if page.url == "/" %}{{ site.title }}: the guide{% else %}{{ page.title }} · {{ site.title }}{% endif %}</title>
+  <meta name="description" content="{{ page.description | default: site.description | escape }}">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ '/assets/guide.css' | relative_url }}">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to the text</a>
+  <header>
+    <a class="name" href="{{ '/' | relative_url }}">{{ site.title }}</a>
+    <a class="download" href="https://github.com/vmorsiani/lore-builder/releases/latest">Download</a>
+  </header>
+  <div class="page">
+    <nav aria-label="Guide">
+      <details open>
+        <summary>All the pages</summary>
+        <ul>
+          {% for item in site.menu %}<li><a href="{{ item.url | relative_url }}"{% if item.url == page.url %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
+          {% endfor %}
+        </ul>
+      </details>
+    </nav>
+    <main id="content">
+      {% if page.since %}<p class="since">This page needs version {{ page.since }} or later. Your version is at the top right of Lore Builder. If the latest download is older, this is coming soon.</p>{% endif %}
+      {{ content }}
+      {% for item in site.menu %}{% if item.url == page.url %}{% assign next = site.menu[forloop.index] %}{% if next %}<p class="next">Next: <a href="{{ next.url | relative_url }}">{{ next.title }}</a></p>{% endif %}{% endif %}{% endfor %}
+      <footer>
+        <p>Something is unclear or wrong? <a href="https://github.com/vmorsiani/lore-builder/issues">Tell us</a>. Lore Builder is a free, unofficial tool, not affiliated with JanitorAI or SillyTavern.</p>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

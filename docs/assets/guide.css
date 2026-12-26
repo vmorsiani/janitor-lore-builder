@@ -1,0 +1,61 @@
+/* The colours of the editor, in web/style.css. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f4f2, #17191a);
+  --panel: light-dark(#ffffff, #1f2223);
+  --line: light-dark(#d9dcd8, #353a3b);
+  --text: light-dark(#1d2122, #e6e8e6);
+  --muted: light-dark(#5e6766, #9ba5a3);
+  --accent: light-dark(#0f6b62, #6cc7ba);
+  --on-accent: light-dark(#ffffff, #10201e);
+  --soft: light-dark(#e0eeeb, #24403c);
+  font: 17px/1.6 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 8px; top: 8px; background: var(--panel); padding: 8px; }
+
+header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.name { font-weight: 600; font-size: 1.1rem; color: inherit; text-decoration: none; }
+.download { background: var(--accent); color: var(--on-accent); text-decoration: none; border-radius: 6px; padding: 6px 14px; }
+
+.page { display: grid; grid-template-columns: 260px minmax(0, 760px); gap: 40px; max-width: 1108px; margin: 0 auto; padding: 24px; }
+nav { font-size: .95rem; }
+nav details { position: sticky; top: 24px; }
+nav summary { display: none; }
+nav ul { list-style: none; margin: 0; padding: 0; }
+nav a { display: block; padding: 7px 12px; border-radius: 6px; color: inherit; text-decoration: none; }
+nav a:hover, nav a[aria-current] { background: var(--soft); }
+nav a[aria-current] { font-weight: 600; }
+
+main { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 36px 24px; overflow-wrap: anywhere; }
+h1 { font-size: 1.8rem; line-height: 1.25; }
+h2 { font-size: 1.3rem; margin-top: 2.2em; }
+h3 { font-size: 1.05rem; margin-top: 1.8em; }
+li { margin: .35em 0; }
+img { display: block; max-width: 100%; height: auto; margin: 1.4em auto; border: 1px solid var(--line); border-radius: 8px; }
+/* These pictures are of a part of the page: at their real size, or they would look huge. */
+img[src$="menu.png"] { width: 306px; }
+img[src$="export.png"] { width: 460px; }
+img:is([src$="new-world.png"], [src$="get-world.png"], [src$="publish.png"]) { width: 560px; }
+code { background: var(--bg); border-radius: 4px; padding: 1px 5px; font-size: .88em; }
+pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; line-height: 1.45; }
+pre code { padding: 0; background: none; overflow-wrap: normal; }
+blockquote { margin: 1.4em 0; padding: 2px 18px; border-left: 4px solid var(--accent); background: var(--soft); border-radius: 0 8px 8px 0; }
+table { display: block; overflow-x: auto; border-collapse: collapse; }
+th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; overflow-wrap: normal; }
+.since { background: var(--soft); border-radius: 8px; padding: 10px 14px; font-size: .92rem; }
+.next { margin-top: 3em; font-weight: 600; }
+footer { margin-top: 3em; border-top: 1px solid var(--line); color: var(--muted); font-size: .88rem; }
+
+@media (max-width: 860px) {
+  .page { display: block; padding: 12px; }
+  header { padding: 10px 16px; }
+  nav details { position: static; margin-bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  nav summary { display: list-item; cursor: pointer; }
+  main { padding: 4px 18px 16px; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }

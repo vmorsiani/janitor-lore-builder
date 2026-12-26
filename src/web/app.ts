@@ -95,6 +95,22 @@ let dismiss = () => {};
 /** With one of these as its only button, a dialog has nothing to cancel. */
 const JUST_CLOSE = ["Close", "Done", "OK", "Not now"];
 
+const GUIDE = "https://vmorsiani.github.io/lore-builder/";
+/** The page of the guide about a window, by the start of its title. */
+const HELP: [title: string, page: string][] = [
+  ["Create new world", "first-world.html"], ["Import JSON", "janitorai.html"], ["Changed on both sides", "janitorai.html#you-changed-something-on-both-sides"], ["Export to JanitorAI", "janitorai.html#send-it-to-janitorai"],
+  ["Export to SillyTavern", "sillytavern.html"], ["Get a world", "share.html"], ["Publish", "share.html#publish-with-git"], ["Write with AI", "ai.html"],
+];
+const helpLink = (page: string) => h("a", { className: "help", href: GUIDE + page, target: "_blank", rel: "noreferrer" }, "Help");
+
+/** The link at the top follows what is on screen. */
+$("help").addEventListener("click", () => {
+  const section = $("settings").hidden ? undefined : $("settings").querySelector("h2")?.textContent ?? "";
+  const page = section !== undefined ? { AI: "ai.html#set-it-up", Git: "share.html#publish-with-git", Network: "devices.html" }[section] ?? ""
+    : !worldOpen() ? "" : trashOpen ? "help.html#i-lost-a-card-or-a-text" : tab === "bots" ? "sillytavern.html#the-bots" : "first-world.html#write-a-card";
+  $<HTMLAnchorElement>("help").href = GUIDE + page;
+});
+
 interface Choice<T> { label: string; value: T; className?: string }
 
 /**
@@ -103,13 +119,14 @@ interface Choice<T> { label: string; value: T; className?: string }
  */
 function choose<T>(title: string, choices: Choice<T>[], ...content: Child[]): Promise<T | undefined> {
   dismiss();
+  const help = HELP.find(([start]) => title.startsWith(start));
   const dialog = $<HTMLDialogElement>("dialog"), [first, ...others] = choices as [Choice<T>, ...Choice<T>[]];
   return new Promise((done) => {
     const finish = (answer?: T) => { dismiss = () => {}; dialog.close(); done(answer); };
     dismiss = () => finish();
     dialog.oncancel = (e) => { e.preventDefault(); finish(); };
     dialog.replaceChildren(h("form", { onsubmit: (e: Event) => { e.preventDefault(); finish(first.value); } },
-      h("h2", {}, title), ...content,
+      help && helpLink(help[1]), h("h2", {}, title), ...content,
       h("div", { className: "actions" },
         h("button", { className: `${first.className ?? "primary"} push` }, first.label),
         ...others.map((c) => h("button", { type: "button", className: c.className ?? "", onclick: () => finish(c.value) }, c.label)),
@@ -2099,7 +2116,7 @@ async function writeWithAi(card: CardView) {
     show();
   };
   dialog.replaceChildren(h("form", { onsubmit: (e: Event) => { e.preventDefault(); void send(); } },
-    h("h2", {}, `Write ${nameOf(card)} with AI`),
+    helpLink("ai.html#write-a-card"), h("h2", {}, `Write ${nameOf(card)} with AI`),
     field(isEmpty ? "Your idea" : "What to change", box),
     hasSections && h("label", { className: "checkbox" }, organize, "Organize into sections"),
     language.element,

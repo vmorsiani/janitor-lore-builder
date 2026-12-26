@@ -1,0 +1,18 @@
+# The user guide, built by GitHub Pages at every push: https://vmorsiani.github.io/lore-builder
+title: Lore Builder
+description: Write your lorebook card by card, for JanitorAI and SillyTavern
+baseurl: /lore-builder
+lang: en
+defaults:
+  - scope: { path: "" }
+    values: { layout: default }
+# The menu, in order
+menu:
+  - { url: /install.html, title: Install and start }
+  - { url: /first-world.html, title: Make your first world }
+  - { url: /janitorai.html, title: Put it on JanitorAI, and bring it back }
+  - { url: /sillytavern.html, title: Use it in SillyTavern }
+  - { url: /ai.html, title: Write with AI }
+  - { url: /share.html, title: Share a world, or get one }
+  - { url: /devices.html, title: Open it on your phone }
+  - { url: /help.html, title: Something doesn't work? }

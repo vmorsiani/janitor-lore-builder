@@ -252,3 +252,7 @@ dialog p { margin: 0; }
 #dialog .form-error { white-space: pre-line; }
 .publish .banner { flex-direction: column; align-items: stretch; }
 .publish .banner p { flex: none; }
+a.button { color: inherit; text-decoration: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+a.button:hover { border-color: var(--accent); }
+dialog .help { position: absolute; top: 20px; right: 20px; font-size: 13px; color: var(--accent); }
+#home .big { white-space: normal; }
