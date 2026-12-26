@@ -15,6 +15,8 @@ import { addMissingLists, addSection, applyEdit, ConflictError, createCard, crea
 import { type Config, DEFAULTS, deviceFilter, parseConfig, saveConfig } from "./core/config.js";
 import { build, ordered, render } from "./core/export.js";
 import { buildSillyTavern, exportBot } from "./core/sillytavern.js";
+import { downloadWorld } from "./core/download.js";
+import { Publisher } from "./core/publish.js";
 import { cardFromBot } from "./core/bot-cards.js";
 import { acceptGone, idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
@@ -43,7 +45,7 @@ const { version } = JSON.parse(readFileSync(join(LIB, "..", "package.json"), "ut
 const MAX_BODY = 20_000_000;
 const POLL_MS = 1000;
 
-function state(universe: Universe): Omit<State, "ai"> {
+function state(universe: Universe): Omit<State, "ai" | "git"> {
   const cards: CardView[] = [], invalid: State["invalid"] = [];
   for (const path of universe.paths()) {
     const text = universe.read(path);
@@ -126,9 +128,9 @@ function refuse(req: IncomingMessage, res: ServerResponse, message: string) {
 }
 
 /** Where the settings of the tool are. */
-export interface Files { configFile: string; ai?: AiStore }
+export interface Files { configFile: string; ai?: AiStore; publisher?: Publisher }
 
-export function createLoreServer(recent = new RecentWorlds(), startConfig: Config = DEFAULTS, { configFile, ai = new AiStore() }: Files = { configFile: "config.yaml" }) {
+export function createLoreServer(recent = new RecentWorlds(), startConfig: Config = DEFAULTS, { configFile, ai = new AiStore(), publisher = new Publisher() }: Files = { configFile: "config.yaml" }) {
   const config = { ...startConfig };
   Universe.defaultMaxTokens = config.max_tokens;
   const isAllowed = deviceFilter(config), refused = new Set<string>();
@@ -143,6 +145,7 @@ export function createLoreServer(recent = new RecentWorlds(), startConfig: Confi
     }
   }, POLL_MS);
 
+  const gitOf = ({ root }: Universe): State["git"] => { const ownRepo = publisher.ownRepo(root); return { repo: ownRepo || config.git_repo, ownRepo }; };
   const home = (): Home => ({ app: "lore-builder", version, recent: recent.list(), deleted: recent.deleted().map((d) => ({ ...d, name: new Universe(d.folder).name })), defaultFolder: defaultFolder(), separator: sep });
 
   const settings = (): ToolSettings => {
@@ -151,7 +154,7 @@ export function createLoreServer(recent = new RecentWorlds(), startConfig: Confi
       network.saved = existsSync(configFile) ? parseConfig(readFileSync(configFile, "utf8")).config : config;
       network.needsRestart = !sameValue(network.saved, config);
     } catch (e) { network.error = (e as Error).message; }
-    return { ai: ai.view(), cards: { maxTokens: config.max_tokens }, network };
+    return { ai: ai.view(), cards: { maxTokens: config.max_tokens }, git: { repo: config.git_repo }, network };
   };
   /** Only from this computer: another device must not read or change the settings of the tool, nor choose where the key goes. */
   const ownActions: Record<string, (b: any, signal: AbortSignal) => unknown> = {
@@ -165,15 +168,29 @@ export function createLoreServer(recent = new RecentWorlds(), startConfig: Confi
       Universe.defaultMaxTokens = config.max_tokens = saveConfig(configFile, { max_tokens: maxTokens }).max_tokens;
       return settings();
     },
+    "/api/tool/git": ({ repo }) => { config.git_repo = saveConfig(configFile, { git_repo: String(repo ?? "") }).git_repo; return settings(); },
     "/api/tool/network": ({ listen, address, port, whitelist, hosts }) => { saveConfig(configFile, { listen, address, port, whitelist, hosts }); return settings(); },
   };
+
+  /** On a world, but also only from this computer: they use its sign-in, and what is published cannot be taken back. */
+  const ownWorldActions: Record<string, (universe: Universe, b: any, signal: AbortSignal) => unknown> = {
+    "/api/publish/plan": (u, b, signal) => publisher.plan(u, config.git_repo, b, signal),
+    "/api/publish": (u, b) => publisher.publish(u, config.git_repo, b.options ?? {}, b.id, b.note),
+    "/api/publish/repo": (u, b) => { publisher.setOwnRepo(u.root, b.repo); return {}; },
+  };
+  /** A new world has nothing to do with the one that was in its folder before. */
+  const fresh = (root: string) => { publisher.forget(root); return { root }; };
 
   /** Actions that need no open world. */
   const actions: Record<string, (b: any) => unknown> = {
     "/api/folder": (b) => listFolder(b.path),
-    "/api/world/create": (b) => ({ root: createWorld(b.name, b.folder).root }),
+    "/api/world/create": (b) => fresh(createWorld(b.name, b.folder).root),
     "/api/world/demo": () => ({ root: openDemo() }),
     "/api/world/open": (b) => openWorld(b.path, b.newName),
+    "/api/world/download": async (b) => {
+      const got = await downloadWorld(b.link, typeof b.folder === "string" ? b.folder : undefined);
+      return "root" in got ? fresh(got.root) : got;
+    },
     "/api/world/restore": (b) => ({ root: restoreWorld(b.folder, recent) }),
   };
   const worldActions: Record<string, (universe: Universe, b: any, signal: AbortSignal) => unknown> = {
@@ -231,14 +248,15 @@ export function createLoreServer(recent = new RecentWorlds(), startConfig: Confi
     // Through a tunnel or a proxy, every visitor looks like this computer.
     const isHere = !config.hosts.includes(name) && !req.headers["x-forwarded-for"] && !req.headers.forwarded && !req.headers["cf-connecting-ip"]
       && deviceFilter(DEFAULTS)(remoteAddress, localAddress);
-    if (req.method === "POST" && [actions, worldActions, ownActions].some((all) => Object.hasOwn(all, path))) {
+    if (req.method === "POST" && [actions, worldActions, ownActions, ownWorldActions].some((all) => Object.hasOwn(all, path))) {
       if (!req.headers["content-type"]?.startsWith("application/json")) return send(res, 415, { error: "JSON expected" });
-      const isOwn = Object.hasOwn(ownActions, path);
+      const isOwn = Object.hasOwn(ownActions, path), isOwnWorld = Object.hasOwn(ownWorldActions, path);
+      if (isOwnWorld && !isHere) return send(res, 403, { error: "A world can only be published from the computer that runs Lore Builder." });
       if (isOwn && !isHere) return send(res, 403, { error: "The settings can only be changed on the computer that runs Lore Builder." });
       const body = await readJson(req), closed = new AbortController();
       res.on("close", () => closed.abort());
       return send(res, 200, await (isOwn ? ownActions[path]!(body, closed.signal) : Object.hasOwn(actions, path) ? actions[path]!(body)
-        : worldActions[path]!(worldOf(req.headers[WORLD_HEADER]), body, closed.signal)));
+        : (isOwnWorld ? ownWorldActions : worldActions)[path]!(worldOf(req.headers[WORLD_HEADER]), body, closed.signal)));
     }
     if (req.method !== "GET") return send(res, 404, { error: "not found" });
     if (path === "/api/home") return send(res, 200, home());
@@ -250,7 +268,7 @@ export function createLoreServer(recent = new RecentWorlds(), startConfig: Confi
         addMissingLists(universe);
         recent.add(universe.root);
       }
-      const result: State = { ...state(universe), ai: { ready: ai.view().ready, canSetUp: isHere } };
+      const result: State = { ...state(universe), ai: { ready: ai.view().ready, canSetUp: isHere }, git: gitOf(universe) };
       return send(res, 200, backup ? { ...result, backup } : result);
     }
     if (path === "/api/bot/image") { // shown by an <img>, which cannot send a header

@@ -10,6 +10,7 @@ Manage a [JanitorAI](https://janitorai.com) lorebook as a folder of Markdown car
 - Export to SillyTavern too, as a World Info file
 - Import and export of the JanitorAI JSON that keeps every setting of your entries: ids, activation scripts, and even the settings this tool does not know
 - Optional: AI drafts a card from your idea, with your own API key or a model on your computer
+- Get a world that someone shared from its link, or publish yours with git
 - No database and no account: it reads and writes your files, and only listens on your own machine, unless you let other devices in
 
 **Type a message to see which entries it triggers, and why:**
@@ -110,6 +111,38 @@ To set it up, open **Settings…** in the menu at the top left, then **AI**:
 - **Model**: its name at the provider. **Test** sends it a very short question.
 
 What is sent: your request, the card, the cards that contain it, the card of the world, and the short description of the cards that are mentioned, or the start of their text. The window shows that text before you send it. The provider may charge for each request, and has its own rules on what it keeps and on what may be written.
+
+## Share a world, or get one
+
+### Get a world from a link
+
+**Get a world from a link**, on the start screen and in the menu, takes the address of a public repo on GitHub, such as `https://github.com/name/repo`, and gives you your own copy of the world, in a new folder of `world-builder` in your home folder. No account is needed, and git neither. If the repo has several worlds, you choose one. The address of a folder of the repo works too.
+
+Your copy does not follow its author. To get their changes, get the world again: it goes to another folder, and yours is not touched.
+
+### Publish with git
+
+Optional, and for those who know git a little. **Publish…**, in the menu of a world, sends it to a git repo, on GitHub or any other host, to keep a copy elsewhere or to share it. The cards are Markdown files, so they can be read on the site of the repo.
+
+1. Install [git](https://git-scm.com) if you do not have it, and tell it your name once. Readers of the repo see this name and email. GitHub gives an address that hides yours, in its settings, under **Emails**.
+
+       git config --global user.name "Your name"
+       git config --global user.email "you@example.com"
+
+2. Create an empty repo on the site of your host, private or public.
+3. Check that git can sign in, with an SSH key or over https: `git ls-remote <address of the repo>` must end without an error. Lore Builder signs in the same way, and never sees your password or your token.
+4. Put the address in **Settings… > Git**. Each world goes to its own folder in this repo.
+5. Choose **Publish…** in the menu of the world. It shows whether the repo is public, and each file that goes out. Nothing is sent before you confirm.
+
+**A repo is public or private as a whole.** Keep the one of the settings private, as a copy of all your worlds. To share a world, give it its own public repo, in **World settings…**: it is then at the top of that repo, and anyone can get it from its link.
+
+- **What is sent**: the cards, the settings of the world, and the bots if you leave **With the bots** ticked. The trash can, the backups and the exports are never sent.
+- **Drafts** are left out by default, except in a private repo. **With the drafts** changes it for this world.
+- **What was published stays in the history of the repo**, even after you remove a card or a bot. Do not publish what must stay private.
+- **If the repo changed in the meantime**, for example from your other computer, both sides are put together, and the world is backed up before it changes. If the same lines changed on both sides, nothing moves, and the cards are listed: change one side, or take yours.
+- On a second computer, the first **Publish…** finds a world that it does not know in the repo, and asks before it replaces it. Copy the latest version of the world there first.
+
+Your worlds stay where they are, without any git folder. Lore Builder has its own copy of the repo, in `.lore-builder/repos` in your home folder. Only the computer that runs Lore Builder can publish.
 
 ## From another device
 

@@ -81,7 +81,7 @@ body.in-settings main, body.in-settings #home, body.in-settings .needs-world { d
 #settings form { width: 100%; margin: 0; }
 #settings p { margin: 0; overflow-wrap: anywhere; }
 .open-folder { align-self: flex-start; }
-button.dimmed { opacity: .55; }
+.menu button.dimmed, button.dimmed { opacity: .55; }
 
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px minmax(0, 1fr) 340px; }
 nav, #editor, aside { overflow-y: auto; padding: 16px; }
@@ -246,3 +246,9 @@ dialog p { margin: 0; }
   #tree { max-height: 40vh; overflow-y: auto; }
 }
 @media (max-width: 480px) { header { flex-wrap: wrap; } }
+.publish, .publish > div { display: flex; flex-direction: column; gap: 10px; }
+.publish p { margin: 0; overflow-wrap: anywhere; }
+.publish ul { margin: 4px 0; max-height: 30vh; overflow-y: auto; }
+#dialog .form-error { white-space: pre-line; }
+.publish .banner { flex-direction: column; align-items: stretch; }
+.publish .banner p { flex: none; }

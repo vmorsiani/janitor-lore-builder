@@ -13,8 +13,10 @@
 - Bots: the characters one chats with, next to the world, with a character file for SillyTavern.
 - Open the editor from another device, with a whitelist in `config.yaml`.
 - Sections to fill in for characters and locations.
+- Publish a world to a git repo, and get one from a public repo on GitHub.
 
 ## Next
+- Choose card by card when a world changed both here and in its git repo.
 - Import from SillyTavern, if the export proves useful.
 - Publish to npm, so that `npx` works without cloning.
 

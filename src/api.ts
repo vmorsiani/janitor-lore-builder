@@ -54,12 +54,15 @@ export interface State {
   backup?: string;
   /** Whether AI is set up, and whether this page may change the settings of the tool: only on the computer that runs it. */
   ai: { ready: boolean; canSetUp: boolean };
+  /** Where the world is published: its own repo, or else the one of the settings. Both are empty when there is none. */
+  git: { repo: string; ownRepo: string };
 }
 
 /** The settings of the tool, which are not those of a world. */
 export interface ToolSettings {
   ai: AiView;
   cards: { maxTokens: number };
+  git: { repo: string };
   network: {
     /** The file of the settings. */
     file: string;

@@ -4,6 +4,7 @@ import { BlockList, isIP } from "node:net";
 import { networkInterfaces } from "node:os";
 import { isMap, isScalar, isSeq, parse, parseDocument, type Scalar, stringify } from "yaml";
 import { LoreError, sameValue } from "./card.js";
+import { checkRepo } from "./repo-address.js";
 import { Universe, writeAtomic } from "./universe.js";
 
 export interface Config {
@@ -16,9 +17,11 @@ export interface Config {
   whitelist: string[];
   /** Other names the editor can be opened under, in lower case. */
   hosts: string[];
+  /** The git repo where worlds are published, unless they have their own. Empty: none. */
+  git_repo: string;
 }
 
-export const DEFAULTS: Config = { max_tokens: Universe.defaultMaxTokens, listen: false, address: "0.0.0.0", port: 4545, whitelist: [], hosts: [] };
+export const DEFAULTS: Config = { max_tokens: Universe.defaultMaxTokens, listen: false, address: "0.0.0.0", port: 4545, whitelist: [], hosts: [], git_repo: "" };
 
 export const TEMPLATE = `# The settings of Lore Builder. Start it again after a change.
 
@@ -47,6 +50,11 @@ whitelist:
 # the tunnel must ask for a login, or anyone on the internet can change and delete your worlds.
 hosts:
 #  - lore.example.com
+
+# Optional: the git repo where your worlds are published, each in its own folder.
+# A world can have its own repo instead: World settings in the editor.
+# For example https://github.com/name/repo or git@github.com:name/repo.git
+git_repo:
 `;
 
 const plain = (ip: string) => ip.replace(/^::ffff:(?=\d+\.)/i, "");
@@ -90,6 +98,7 @@ export function parseConfig(text: string): { config: Config; warnings: string[] 
   for (const key of ["whitelist", "hosts"] as const) {
     if (!Array.isArray(config[key]) || !config[key].every((v) => typeof v === "string")) throw new LoreError(`${key} must be a list, with one "- " line for each`);
   }
+  config.git_repo = checkRepo(config.git_repo);
   config.hosts = config.hosts.map((h) => h.toLowerCase());
   const wrong = config.hosts.find((h) => !/^[a-z0-9._-]+$/.test(h));
   if (wrong !== undefined) throw new LoreError(`hosts: "${wrong}" must be a name only, like lore.example.com`);
