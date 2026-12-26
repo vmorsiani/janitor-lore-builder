@@ -10,9 +10,9 @@ defaults:
 menu:
   - { url: /install.html, title: Install and start }
   - { url: /first-world.html, title: Make your first world }
-  - { url: /janitorai.html, title: Put it on JanitorAI, and bring it back }
+  - { url: /janitorai.html, title: Put it on JanitorAI }
   - { url: /sillytavern.html, title: Use it in SillyTavern }
   - { url: /ai.html, title: Write with AI }
-  - { url: /share.html, title: Share a world, or get one }
+  - { url: /share.html, title: Share or get a world }
   - { url: /devices.html, title: Open it on your phone }
   - { url: /help.html, title: Something doesn't work? }

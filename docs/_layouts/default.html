@@ -24,6 +24,7 @@
           {% endfor %}
         </ul>
       </details>
+      <script>if (innerWidth <= 860) document.querySelector("nav details").open = false;</script>
     </nav>
     <main id="content">
       {% if page.since %}<p class="since">This page needs version {{ page.since }} or later. Your version is at the top right of Lore Builder. If the latest download is older, this is coming soon.</p>{% endif %}
