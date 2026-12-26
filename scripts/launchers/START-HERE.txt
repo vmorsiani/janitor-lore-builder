@@ -25,8 +25,9 @@ and paste it. To send it back, click "Export to", then
 
 Your worlds are folders on your computer, in "world-builder" in your home folder
 unless you chose another place. To update Lore Builder, delete its old folder
-and extract the new zip: your worlds stay where they are. If you changed
-config.yaml, copy it from the old folder to the new one first.
+and extract the new zip: your worlds stay where they are, and so do the settings,
+in ".lore-builder" in your home folder. If you come from version 0.2 and changed
+config.yaml, copy it from the old folder to the new one before you start it.
 
 Before a big change, open the menu under the world's name, at the top left, and
 click "Back up world". "Restore backup" brings a copy back.

@@ -1883,6 +1883,9 @@ function settingsForm(content: Child[], save: () => Promise<string>, ...others: 
   return { form, run };
 }
 
+/** The folder is hidden on most systems. */
+const folderButton = (of: "ai" | "network") => h("button", { type: "button", className: "open-folder", onclick: () => void attempt(() => api("tool/folder", { of })) }, "Open folder");
+
 function aiSettings(settings: ToolSettings): Child[] {
   let { ai } = settings;
   const provider = h("select", {}, h("option", { value: "openrouter" }, "OpenRouter"), h("option", { value: "other" }, "Other, or a model on this computer"));
@@ -1926,7 +1929,7 @@ function aiSettings(settings: ToolSettings): Child[] {
   const { form, run } = settingsForm([
     h("p", {}, "Optional. With it, “Write with AI” drafts the text of a card from your idea. You read it before it goes into the card."),
     field("Provider", provider), urlField,
-    h("div", { className: "field" }, field("API key", key), keyHint),
+    h("div", { className: "field" }, field("API key", key), keyHint, folderButton("ai")),
     h("div", { className: "field" }, field("Model", model), names, modelHint),
     h("p", { className: "hint" }, "What you ask is sent to this provider, with the card, the cards that contain it and the card of the world. None of your texts is sent before that. The provider may charge for each request, even a test."),
   ], async () => {
@@ -1942,7 +1945,7 @@ function aiSettings(settings: ToolSettings): Child[] {
 
 function networkSettings(settings: ToolSettings): Child[] {
   const { file, saved, error, needsRestart, addresses, refused } = settings.network;
-  if (!saved) return [h("p", { className: "form-error" }, `The file of the settings cannot be read: ${error}`), h("p", {}, "Correct it by hand, or delete it to start again from the default settings."), h("div", { className: "path" }, file)];
+  if (!saved) return [h("p", { className: "form-error" }, `The file of the settings cannot be read: ${error}`), h("p", {}, "Correct it by hand, or delete it to start again from the default settings."), h("div", { className: "path" }, file), folderButton("network")];
   const listen = h("input", { type: "checkbox", checked: saved.listen });
   const address = h("input", { value: saved.address, required: true }), port = h("input", { type: "number", min: "1", max: "65535", required: true, value: String(saved.port) });
   const lines = (text: string) => [...new Set(text.split(/[\n,]/).map((l) => l.trim()).filter(Boolean))];
@@ -1965,7 +1968,7 @@ function networkSettings(settings: ToolSettings): Child[] {
       h("p", { className: "hint" }, `0.0.0.0 means all the networks of this computer${addresses.length ? `: ${addresses.join(", ")}` : ""}.`),
       h("div", { className: "field" }, field("Names given by a tunnel or a proxy, one per line", hosts),
         h("p", { className: "hint" }, "Through a tunnel, every visitor looks like this computer, so the list of devices stops nobody. The tunnel must ask for a login, or anyone on the internet can change and delete your worlds."))),
-    h("div", { className: "path" }, `Saved in ${file}, which you can also edit by hand.`),
+    h("div", { className: "path" }, `Saved in ${file}, which you can also edit by hand.`), folderButton("network"),
   ], async () => {
     const next = await api<ToolSettings>("tool/network", { listen: listen.checked, address: address.value.trim(), port: port.valueAsNumber, whitelist: lines(whitelist.value), hosts: lines(hosts.value) });
     Object.assign(settings, next);

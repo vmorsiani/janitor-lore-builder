@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CardView, type Home, type Preview, type PreviewRequest, type State, type ToolSettings, WORLD_HEADER } from "./api.js";
 import { aiContext, AiStore, listModels, suggestText, testAi } from "./core/ai.js";
@@ -156,6 +156,7 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
     "/api/tool/ai": (b) => { ai.save(b); return settings(); },
     "/api/tool/ai/test": async (b) => { await testAi(ai.with(b)); return {}; },
     "/api/tool/ai/models": (b) => listModels(ai.with(b)),
+    "/api/tool/folder": ({ of }) => { openInBrowser(dirname(resolve(of === "ai" ? ai.view().file : configFile))); return {}; },
     "/api/tool/network": ({ listen, address, port, whitelist, hosts }) => { saveConfig(configFile, { listen, address, port, whitelist, hosts }); return settings(); },
   };
 
@@ -205,15 +206,15 @@ export function createLoreServer(recent = new RecentWorlds(), config: Config = D
       const ip = (remoteAddress ?? "").replace(/^::ffff:/, "");
       if (!refused.has(ip) && refused.size < 100) {
         refused.add(ip);
-        console.log(`Refused a device: ${ip} (to allow it, add it to the whitelist in config.yaml and start again)`);
+        console.log(`Refused a device: ${ip} (to allow it, open Settings, then Network, and start again)`);
       }
-      return refuse(req, res, `This device is not allowed. Its address is ${ip}\nTo allow it, add this address to the whitelist in config.yaml, on the computer that runs Lore Builder, and start it again.`);
+      return refuse(req, res, `This device is not allowed. Its address is ${ip}\nTo allow it, on the computer that runs Lore Builder, open Settings in the menu at the top left, then Network. Add this address, and start Lore Builder again.`);
     }
     // Other websites open in the same browser must not reach the cards (DNS rebinding, cross-site requests).
     // Rebinding needs a name, so an IP address is safe.
     const host = (req.headers.host ?? "").toLowerCase(), name = host.replace(/:\d+$/, "");
     if (name !== "localhost" && !isIP(name.replace(/^\[(.*)\]$/, "$1")) && !config.hosts.includes(name)) {
-      return refuse(req, res, "This name is not allowed. To open Lore Builder under it, add it to hosts in config.yaml and start it again.");
+      return refuse(req, res, "This name is not allowed. To open Lore Builder under it, add it in Settings, Network, Advanced, on the computer that runs it, and start it again.");
     }
     const { origin } = req.headers;
     // A tunnel answers in https and passes the request on in http.
@@ -313,24 +314,24 @@ export function start(universe: Universe | undefined, config: Config, port: numb
   // Listening on one network only, the editor does not answer on localhost.
   const here = everywhere || address === "127.0.0.1" ? "localhost" : inUrl(address);
   const announce = (p: number) => {
-    console.log(`\n  Lore Builder ${version}\n  Address: http://${here}:${p}\n${root ? `  World:   ${root}\n` : ""}`);
+    console.log(`\n  Lore Builder ${version}\n  Address: http://${here}:${p}\n${root ? `  World:   ${root}\n` : ""}  Settings: ${resolve(files.configFile)}\n`);
     if (openBrowser) openInBrowser(`http://${here}:${p}/${root ? `?world=${encodeURIComponent(root)}` : ""}`);
   };
   const announceNetwork = (p: number) => {
     const urls = (everywhere ? ownAddresses() : [inUrl(address)]).map((ip) => `http://${ip}:${p}`);
     console.log(`On another device, open ${urls.join(" or ") || "the address of this computer"}`);
     console.log(config.whitelist.length ? `Allowed devices: ${config.whitelist.join(", ")}\n`
-      : "The whitelist in config.yaml is empty, so every other device is refused. It will show its address, to add there.\n");
+      : "No device is allowed yet, so every other one is refused. It will show its address, to add in Settings, then Network.\n");
   };
   server.on("error", async (e: NodeJS.ErrnoException) => {
     server.emit("close"); // stops watching the files
-    if (e.code === "EADDRNOTAVAIL") { console.error(`${address} is not an address of this computer: change address in config.yaml.`); process.exit(1); }
+    if (e.code === "EADDRNOTAVAIL") { console.error(`${address} is not an address of this computer: change address in ${files.configFile}.`); process.exit(1); }
     if (e.code !== "EADDRINUSE") { console.error(e.message); process.exit(1); }
     if (await alreadyRunning(here, port)) {
       announce(port);
-      console.log("It was already running. If you changed config.yaml, stop it in its own window, then start it again.");
+      console.log("It was already running. If you changed its settings, stop it in its own window, then start it again.");
     } else if (port < lastPort) start(universe, config, port + 1, openBrowser, files, lastPort);
-    else { console.error(`Ports up to ${port} are already in use, try another one: port in config.yaml.`); process.exit(1); }
+    else { console.error(`Ports up to ${port} are already in use, try another one: port in ${files.configFile}.`); process.exit(1); }
   });
   server.listen(port, address, () => {
     const { port: actual } = server.address() as { port: number };

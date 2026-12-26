@@ -106,7 +106,7 @@ Optional: without it, nothing changes and no text leaves your computer. **Write 
 To set it up, open **Settings…** in the menu at the top left, then **AI**:
 
 - **Provider**: [OpenRouter](https://openrouter.ai), which gives access to many models with one key, some of them free. Or any other one that speaks the format of OpenAI, including a model on your own computer, with Ollama (`http://localhost:11434/v1`) or LM Studio (`http://localhost:1234/v1`).
-- **API key**: it is saved in `.lore-builder-ai.json` in your home folder, readable, so keep that file to yourself. It is never in a world, a backup or an export, and the page never gets it back. Set a spending limit at the provider.
+- **API key**: it is saved in `ai.json`, in the folder `.lore-builder` of your home folder, readable, so keep that file to yourself. It is never in a world, a backup or an export, and the page never gets it back. Set a spending limit at the provider.
 - **Model**: its name at the provider. **Test** sends it a very short question.
 
 What is sent: your request, the card, the cards that contain it and the card of the world. The window shows that text before you send it. The provider may charge for each request, and has its own rules on what it keeps and on what may be written.
@@ -115,7 +115,7 @@ What is sent: your request, the card, the cards that contain it and the card of 
 
 By default, only your computer can open the editor. **Settings… > Network**, in the menu at the top left, changes this. A device that was refused is listed there, so that you can allow it in one click. Only the computer that runs Lore Builder can change the settings.
 
-The same settings are in `config.yaml`, which you can also edit by hand. It is created at the first start, next to the start script, or at the root of the repository with `npx lore start`.
+The same settings are in `config.yaml`, which you can also edit by hand. It is in the folder `.lore-builder` of your home folder, which is hidden on most systems: **Open folder** in the settings shows it, and the window of Lore Builder gives its path.
 
 1. Set `listen: true` and start Lore Builder again. Its window shows the address to open on the other device.
 2. Open that address there. The device is refused, and shows its own address.
@@ -131,7 +131,7 @@ An allowed device can do everything you can: change and delete your worlds, see 
 
 **Never open the port to the internet.** From outside, use a VPN, or a tunnel **that asks for a login**. Through a tunnel such as Cloudflare Tunnel, every visitor looks like the computer that runs the tunnel, so the whitelist stops nobody. Without a login, for example with Cloudflare Access, anyone could change or delete your worlds. Set up the login first, then add the name of the tunnel under `hosts`: other names are refused. If the tunnel runs on the same computer, `listen` can stay `false`.
 
-When you update Lore Builder, copy `config.yaml` from the old folder to the new one.
+An update keeps the settings. Until version 0.2, `config.yaml` was next to the start script. If you changed it, copy it next to the new one before you start it: Lore Builder brings it over, once.
 
 ## A world on disk
 

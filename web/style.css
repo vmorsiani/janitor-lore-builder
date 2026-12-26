@@ -80,6 +80,7 @@ body.in-settings main, body.in-settings #home, body.in-settings .needs-world { d
 #settings h2 { font-size: 18px; margin: 0; }
 #settings form { width: 100%; margin: 0; }
 #settings p { margin: 0; overflow-wrap: anywhere; }
+.open-folder { align-self: flex-start; }
 button.dimmed { opacity: .55; }
 
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px minmax(0, 1fr) 340px; }

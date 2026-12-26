@@ -1,4 +1,4 @@
-/** The settings of the tool on this computer: config.yaml, next to the start script. They are not part of a world. */
+/** The settings of the tool on this computer: config.yaml, in the folder of settings-folder.ts. They are not part of a world. */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { BlockList, isIP } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -18,7 +18,7 @@ export interface Config {
 
 export const DEFAULTS: Config = { listen: false, address: "0.0.0.0", port: 4545, whitelist: [], hosts: [] };
 
-const TEMPLATE = `# The settings of Lore Builder. Start it again after a change.
+export const TEMPLATE = `# The settings of Lore Builder. Start it again after a change.
 
 # false: only this computer can open the editor.
 # true: the devices of the whitelist can open it too.

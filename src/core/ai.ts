@@ -1,11 +1,11 @@
 /** Writing with AI: the settings of the provider, kept outside the worlds, and the requests to it. */
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { type Card, LoreError, tokens } from "./card.js";
 import { applyEdit, type Edit } from "./edit.js";
 import { isGenerated, listsOf, parentsOf, render } from "./export.js";
 import { addList, beforeHeadings, headingsToFill, LIST, typeOf, withHeadings, withoutEmptyHeadings } from "./sections.js";
+import { settingsFolder } from "./settings-folder.js";
 import { matches } from "./sim.js";
 import type { Universe } from "./universe.js";
 
@@ -27,7 +27,7 @@ export interface AiChange { provider?: unknown; url?: unknown; model?: unknown; 
 const isReady = (s: AiSettings) => s.model !== "" && (s.key !== "" || s.provider === "other");
 
 export class AiStore {
-  constructor(private readonly file = join(homedir(), ".lore-builder-ai.json")) {}
+  constructor(private readonly file = join(settingsFolder(), "ai.json")) {}
 
   read(): AiSettings {
     let data: any;
@@ -56,6 +56,7 @@ export class AiStore {
     const text = JSON.stringify(this.with(change), null, 2) + "\n", temporary = `${this.file}.tmp`;
     // Only for the user of this computer. The mode does not apply to a file that already exists.
     if (existsSync(temporary)) chmodSync(temporary, 0o600);
+    mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     writeFileSync(temporary, text, { mode: 0o600 });
     renameSync(temporary, this.file);
     return this.view();

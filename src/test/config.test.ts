@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { gatherSettings } from "../core/settings-folder.js";
 import { DEFAULTS, deviceFilter, loadConfig, parseConfig, saveConfig } from "../core/config.js";
 
 test("the file is created with the default settings, then read", () => {
@@ -51,4 +52,24 @@ test("a change from the page keeps the rest of the file", () => {
   assert.throws(() => saveConfig(path, { listen: true, address: "203.0.113.7" }), /not an address of this computer/);
   assert.equal(read(), before);
   rmSync(dir, { recursive: true });
+});
+
+test("the settings of older versions go to one folder, once", () => {
+  const home = mkdtempSync(join(tmpdir(), "lore-home-")), folder = join(home, ".lore-builder"), config = join(folder, "config.yaml");
+  const old = join(home, "config.yaml"), text = (path: string) => readFileSync(path, "utf8");
+  assert.equal(gatherSettings([old], home), undefined);
+  loadConfig(config); // the first start writes the default settings
+  writeFileSync(join(home, ".lore-builder.json"), "recent");
+  writeFileSync(join(home, ".lore-builder-ai.json"), "key", { mode: 0o600 });
+  writeFileSync(old, "port: 4600\n");
+  assert.equal(gatherSettings([join(home, "missing.yaml"), old], home), old);
+  assert.deepEqual([text(join(folder, "recent.json")), text(join(folder, "ai.json")), text(config)], ["recent", "key", "port: 4600\n"]);
+  assert.deepEqual([existsSync(join(home, ".lore-builder-ai.json")), existsSync(old)], [false, true]);
+  if (process.platform !== "win32") assert.equal(statSync(join(folder, "ai.json")).mode & 0o777, 0o600);
+
+  writeFileSync(config, "port: 4700\n");
+  writeFileSync(join(home, ".lore-builder-ai.json"), "another key");
+  assert.equal(gatherSettings([old], home), undefined);
+  assert.deepEqual([text(config), text(join(folder, "ai.json"))], ["port: 4700\n", "key"]);
+  rmSync(home, { recursive: true });
 });

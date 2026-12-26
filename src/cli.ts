@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { LoreError } from "./core/card.js";
@@ -8,6 +9,7 @@ import { build } from "./core/export.js";
 import { idProblems } from "./core/ids.js";
 import { importJson } from "./core/import.js";
 import { lint, showProblem } from "./core/lint.js";
+import { gatherSettings, settingsFolder } from "./core/settings-folder.js";
 import { buildSillyTavern } from "./core/sillytavern.js";
 import { simulate } from "./core/sim.js";
 import { Universe } from "./core/universe.js";
@@ -17,7 +19,7 @@ import { start } from "./server.js";
 const HELP = `lore - manage a JanitorAI lorebook as files
 
   lore start  [<world>] [--port 4545] [--no-open]   open the editor in the browser
-              [--config config.yaml]              its settings, such as the devices that can open it
+              [--config config.yaml]              its settings, instead of ~/.lore-builder/config.yaml
   lore check  <world>                               consistency checks
   lore build  <world> [--accept-ids]                cards -> dist/lorebook.json
   lore build  <world> --for sillytavern [--chain]   cards -> dist/sillytavern/
@@ -54,8 +56,7 @@ function main(): number {
       "skip-trashed": { type: "boolean", default: false },
       file: { type: "string", short: "f" },
       port: { type: "string" },
-      // The start scripts give the one next to them.
-      config: { type: "string", default: fileURLToPath(new URL("../config.yaml", import.meta.url)) },
+      config: { type: "string" },
       "no-open": { type: "boolean", default: false },
       help: { type: "boolean", short: "h" },
     },
@@ -66,11 +67,15 @@ function main(): number {
 
   switch (command) {
     case "start": {
-      const { config, warnings } = loadConfig(values.config);
-      for (const w of warnings) console.log(`warning ${values.config}: ${w}`);
+      // Until 0.2, config.yaml was next to the start script, or at the root of the repository.
+      const program = fileURLToPath(new URL("..", import.meta.url)), isZip = existsSync(join(program, "runtime"));
+      const old = gatherSettings(values.config ? [] : [join(program, isZip ? ".." : "", "config.yaml")]);
+      if (old) console.log(`Your settings are now in ${settingsFolder()}. ${old} is no longer read: you can delete it.`);
+      const configFile = values.config ?? join(settingsFolder(), "config.yaml"), { config, warnings } = loadConfig(configFile);
+      for (const w of warnings) console.log(`warning ${configFile}: ${w}`);
       const port = values.port === undefined ? config.port : Number(values.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new LoreError(`Invalid port: ${values.port}`);
-      start(dir === undefined ? undefined : open(dir), config, port, !values["no-open"], { configFile: values.config });
+      start(dir === undefined ? undefined : open(dir), config, port, !values["no-open"], { configFile });
       return 0;
     }
     case "check": {

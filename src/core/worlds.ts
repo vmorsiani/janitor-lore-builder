@@ -7,6 +7,7 @@ import { parseDocument, stringify } from "yaml";
 import { botFiles } from "./bots.js";
 import { LoreError } from "./card.js";
 import { createWorldCard } from "./edit.js";
+import { settingsFolder } from "./settings-folder.js";
 import { Universe, writeAtomic } from "./universe.js";
 import { LAYOUT } from "./upgrade.js";
 
@@ -145,7 +146,7 @@ const MAX_RECENT = 10;
 
 /** The worlds opened lately and the deleted ones, kept in a small file in the user's home folder. */
 export class RecentWorlds {
-  constructor(private readonly file = join(homedir(), ".lore-builder.json")) {}
+  constructor(private readonly file = join(settingsFolder(), "recent.json")) {}
 
   private read(): { recent: string[]; deleted: DeletedWorld[] } {
     let data: any;
