@@ -5,6 +5,7 @@ import { type Card, LoreError, tokens } from "./card.js";
 import { applyEdit, type Edit } from "./edit.js";
 import { isGenerated, listsOf, parentsOf, render } from "./export.js";
 import { addList, beforeHeadings, type Heading, headingsIn, headingsToFill, LIST, typeOf, withHeadings, withoutEmptyHeadings } from "./sections.js";
+import { mentionFinder } from "./mentions.js";
 import { settingsFolder } from "./settings-folder.js";
 import { matches } from "./sim.js";
 import type { Universe } from "./universe.js";
@@ -126,8 +127,13 @@ export async function listModels(settings: AiSettings): Promise<string[]> {
   return Array.isArray(data) ? data.map((m) => String(m?.id ?? "")).filter(Boolean).sort() : [];
 }
 
-/** What the model gets about a card. `names` lists the cards it comes from. */
-export interface AiContext { names: string[]; text: string; tokens: number }
+/** What the page sends. Without `sections`, the text keeps its form. */
+export interface AiRequest { path: string; edit?: Edit; idea?: string; sections?: boolean }
+/** What the model gets about a card. `names` lists the cards sent whole, and `mentioned` those with only a few words. */
+export interface AiContext { names: string[]; mentioned: string[]; text: string; tokens: number }
+
+/** How many of the cards that are mentioned go along, and how much of the text of one without a short description. */
+const MENTIONED = 15, EXCERPT = 300;
 
 function cardsFor(universe: Universe, path: string, edit?: Edit): { card: Card; cards: Card[] } {
   const { cards } = universe.load(), i = cards.findIndex((c) => c.rel === path);
@@ -141,14 +147,24 @@ const headingsOf = (card: Card, sections: boolean) => (sections && !card.isWorld
 /** Whether some of the text is outside the sections: sorting it is then a request by itself. */
 const isToSort = (card: Card, headings: Heading[]) => headings.length > 0 && beforeHeadings(card.body) !== "";
 
-/** The card, those that contain it and the one of the world, with the unsaved changes of the page. */
-export function aiContext(universe: Universe, path: string, edit?: Edit, sections = true): AiContext {
+/** The first lines of a text, without its headings. */
+function excerpt(text: string): string {
+  const plain = text.replace(/^#.*$/gm, "").replace(/\s+/g, " ").trim();
+  return plain.length > EXCERPT ? `${plain.slice(0, EXCERPT).replace(/\s\S*$/, "")}…` : plain;
+}
+
+/** The card, those that contain it, the one of the world and a few words on those it mentions, with the unsaved changes of the page. */
+export function aiContext(universe: Universe, { path, edit, idea, sections = true }: AiRequest): AiContext {
   const { card, cards } = cardsFor(universe, path, edit);
   const around = [...cards.filter((c) => c.isWorld && c !== card), ...parentsOf(card, cards).reverse()];
   const lists = isGenerated(card) ? Object.entries(listsOf(card, cards)) : [];
   const headings = headingsOf(card, sections);
+  const find = mentionFinder(cards.filter((c) => !c.isWorld).map((c) => ({ path: c.rel, name: c.name, keys: c.keys })), universe.config().genericKeys);
+  const paths = find([idea, card.summary, card.body].filter((t) => typeof t === "string").join("\n\n"));
+  const mentioned = paths.map((p) => cards.find((c) => c.rel === p)!).filter((c) => c !== card && !around.includes(c)).slice(0, MENTIONED);
   const parts = [
     ...around.map((c) => `<entry name="${c.name}">\n${render(c, cards) || "(no text)"}\n</entry>`),
+    ...(mentioned.length ? [`Other entries that are mentioned:\n${mentioned.map((c) => `- ${c.name}: ${c.summary || excerpt(render(c, cards)) || "(no text)"}`).join("\n")}`] : []),
     `The entry to write:\nName: ${card.name}\nType: ${card.isWorld ? "the world itself" : typeOf(card.tags).label}`
       + (card.summary ? `\nShort description: ${card.summary}` : "") + (card.keys.length ? `\nKeys: ${card.keys.join(", ")}` : ""),
     ...lists.map(([placeholder, list]) => `${placeholder} stands for this list:\n${list || "(empty)"}`),
@@ -157,7 +173,7 @@ export function aiContext(universe: Universe, path: string, edit?: Edit, section
     ...(isToSort(card, headings) ? ["Sort the current text into these sections, and keep all its facts."] : []),
   ];
   const text = parts.join("\n\n");
-  return { names: [card.name, ...around.map((c) => c.name).reverse()], text, tokens: tokens(text) };
+  return { names: [card.name, ...around.map((c) => c.name).reverse()], mentioned: mentioned.map((c) => c.name), text, tokens: tokens(text) };
 }
 
 const instructions = (limit: number, withKeys: boolean) => `You write entries of a lorebook for roleplay. An entry is given to a chat model when one of its keys comes up in the chat, so that it knows this part of the world.
@@ -218,13 +234,13 @@ function suggestedKeys(lines: string, card: Card, cards: Card[], generic: Set<st
 }
 
 /** Asks for a text for a card, with a short description and keys. It is only a suggestion: nothing is written. */
-export async function suggestText(universe: Universe, settings: AiSettings, { path, edit, idea, sections = true }: { path: string; edit?: Edit; idea: string; sections?: boolean }, signal?: AbortSignal): Promise<Suggestion> {
-  const { card, cards } = cardsFor(universe, path, edit), config = universe.config(), headings = headingsOf(card, sections), context = aiContext(universe, path, edit, sections);
-  const request = typeof idea === "string" ? idea.trim() : "";
-  if (!request && !isToSort(card, headings)) throw new LoreError("Say what you want first.");
+export async function suggestText(universe: Universe, settings: AiSettings, request: AiRequest, signal?: AbortSignal): Promise<Suggestion> {
+  const { path, edit, sections = true } = request, idea = typeof request.idea === "string" ? request.idea.trim() : "";
+  const { card, cards } = cardsFor(universe, path, edit), config = universe.config(), headings = headingsOf(card, sections), context = aiContext(universe, { path, edit, idea, sections });
+  if (!idea && !isToSort(card, headings)) throw new LoreError("Say what you want first.");
   const { text, cut } = await complete(settings, [
     { role: "system", content: instructions(config.maxTokens, !card.isWorld) },
-    { role: "user", content: `${context.text}${request && `\n\nThe request:\n${request}`}${headings.length ? `\n\nWrite the text in its sections: ${headings.map((h) => `"## ${h.title}"`).join(", ")}.` : ""}` },
+    { role: "user", content: `${context.text}${idea && `\n\nThe request:\n${idea}`}${headings.length ? `\n\nWrite the text in its sections: ${headings.map((h) => `"## ${h.title}"`).join(", ")}.` : ""}` },
   ], signal);
   const answer = /^```\w*\n([\s\S]*?)\n```$/.exec(text)?.[1] ?? text;
   const part = (name: string) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "i").exec(answer)?.[1]?.trim();

@@ -109,7 +109,7 @@ To set it up, open **Settings…** in the menu at the top left, then **AI**:
 - **API key**: it is saved in `ai.json`, in the folder `.lore-builder` of your home folder, readable, so keep that file to yourself. It is never in a world, a backup or an export, and the page never gets it back. Set a spending limit at the provider.
 - **Model**: its name at the provider. **Test** sends it a very short question.
 
-What is sent: your request, the card, the cards that contain it and the card of the world. The window shows that text before you send it. The provider may charge for each request, and has its own rules on what it keeps and on what may be written.
+What is sent: your request, the card, the cards that contain it, the card of the world, and the short description of the cards that are mentioned, or the start of their text. The window shows that text before you send it. The provider may charge for each request, and has its own rules on what it keeps and on what may be written.
 
 ## From another device
 
@@ -181,6 +181,12 @@ A blank page is a hard start. In a character or a location, **Insert sections** 
 - a location: Overview, Atmosphere, People, What happens here
 
 They are ordinary Markdown headings (`## Identity`), and nothing makes you use them. One that you leave empty is not exported, and the editor reminds you what it is for.
+
+### Cards that mention each other
+
+Write the name of another card in a text, and the editor links them: **Mentions** and **Mentioned by**, under the text, open the other card. There is nothing to fill in, and nothing changes in the files or in the export. A nickname counts if it is one of the keys. The words too common to be a key are left out, and a key of one word only counts with a capital in the middle of a sentence.
+
+When you rename a card, the editor shows where the former name still is in the other texts, and replaces it where you want.
 
 ### The list of what is inside
 

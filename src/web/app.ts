@@ -10,6 +10,7 @@ import type { BuildResult } from "../core/export.js";
 import type { BotExport, SillyTavernResult } from "../core/sillytavern.js";
 import type { ImportOptions, ImportResult, Side } from "../core/import.js";
 import { folderName, janitorFile, sillyTavernFile } from "../core/names.js";
+import { mentionFinder, replaceName } from "../core/mentions.js";
 import { addHeadings, beforeHeadings, CHARACTERS, headingsFor, headingsIn, headingsToFill, isOfType, LIST, listOf, LOCATIONS, mainTag, sameTag, sectionIn, sectionNamed, SECTIONS, typeOf, withMainTag, withoutEmptyHeadings } from "../core/sections.js";
 import type { Trashed } from "../core/trash.js";
 import { ancestorsOf, DRAFTS, folderOf, INBOX, insideOf, isCardPath, isInside, parentOf, placeOf, topOf, WORLD_CARD } from "../core/tree.js";
@@ -183,16 +184,17 @@ function changed(card: CardView) {
   schedulePreview();
 }
 
-async function save(path = openPath) {
+/** Saves a card, and returns where it is now. Nothing if it was not saved. */
+async function save(path = openPath): Promise<string | undefined> {
   const draft = path && drafts.get(path);
   if (!path || !draft) return;
-  if (!cardAt(path)) return toast(`${path} no longer exists on disk`);
+  if (!cardAt(path)) return void toast(`${path} no longer exists on disk`);
   const sent = JSON.stringify(draft);
   let saved: Placed;
   try {
     saved = await api<Placed>("save", { path, hash: draft.hash, edit: { fields: draft.fields, body: draft.body } });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 409) return refresh();
+    if (e instanceof ApiError && e.status === 409) return void await refresh();
     throw e;
   }
   // Text typed while saving stays a draft, now on top of the saved version.
@@ -200,7 +202,8 @@ async function save(path = openPath) {
   if (!typedMeanwhile) drafts.delete(path);
   if (saved.path !== path) { // its main tag changed
     await follow(saved.moved);
-    return toast(`${nameAt(saved.path)} moved to ${placeName(placeOf(saved.path))}, for its type`);
+    toast(`${nameAt(saved.path)} moved to ${placeName(placeOf(saved.path))}, for its type`);
+    return saved.path;
   }
   await refresh(false); // the form already shows what was saved
   if (typedMeanwhile) {
@@ -210,6 +213,7 @@ async function save(path = openPath) {
   } else if (path === openPath && draft.body !== undefined && cardAt(path)?.body !== draft.body.trim()) {
     renderEditor(); // a list was added to the text
   }
+  return saved.path;
 }
 
 /** Reads the cards again after some of them moved, and keeps what was open and unsaved. */
@@ -390,6 +394,7 @@ function schedulePreview() {
     renderTree();
     renderPanel();
     renderCount();
+    renderMentions();
   }), 150);
 }
 
@@ -828,6 +833,7 @@ function renderEditor() {
   actions = h("div", { className: "actions" });
   count = h("span", { className: "count" });
   rendered = h("pre");
+  mentions = h("div", { className: "mentions" });
   $("editor").replaceChildren(h("div", { className: "form" },
     banner,
     h("div", { className: "card-tools" },
@@ -852,6 +858,7 @@ function renderEditor() {
     field("With secondary keys, trigger only if", logic),
     textField(card, textLabel),
     actions,
+    mentions,
     h("details", { open: detailsOpen, ontoggle: (e) => { detailsOpen = (e.target as HTMLDetailsElement).open; } },
       h("summary", {}, "Advanced"),
       h("div", { className: "row" },
@@ -866,6 +873,63 @@ function renderEditor() {
     h("div", { className: "path" }, `world/${card.path}`, h("br"), `id: ${card.meta.id ?? "none yet, JanitorAI assigns it on upload"}`)));
   renderActions();
   renderCount();
+  renderMentions();
+}
+
+/** The texts of a card where other cards can be named. */
+const textsOf = (card: CardView) => `${String(value(card, "summary") ?? "")}\n\n${bodyOf(card)}`;
+let mentions = h("div");
+
+/** The cards that the open card names, and those that name it. The card of the world is everywhere, so it only counts as one that names. */
+function renderMentions() {
+  const card = cardAt(openPath);
+  if (!card || trashOpen || tab !== "world") return;
+  const find = mentionFinder(state.cards.filter((c) => c.path !== WORLD_CARD)
+    .map((c) => ({ path: c.path, name: nameOf(c), keys: ((value(c, "keys") as unknown[] | null) ?? []).map(String) })), state.genericKeys);
+  const row = (label: string, paths: string[]) => paths.length > 0 && h("div", {}, h("span", {}, label),
+    ...paths.map((path) => h("button", { type: "button", title: `world/${path}`, onclick: () => select(path) }, `${iconOf(cardAt(path)!)} ${nameAt(path)}`)));
+  const named = find(textsOf(card)).filter((path) => path !== card.path);
+  const naming = card.path === WORLD_CARD ? [] : state.cards.filter((c) => c !== card && find(textsOf(c)).includes(card.path)).map((c) => c.path);
+  const rows = [row("Mentions", named), row("Mentioned by", naming)].filter((r) => r !== false);
+  // Drawn again only for a change, to keep the focus.
+  const next = h("div", {}, ...rows);
+  if (next.innerHTML !== mentions.innerHTML) mentions.replaceChildren(...rows);
+}
+
+/** Saves the open card. If its name changed, offers to change it in the other cards too. */
+async function saveOpen() {
+  const path = openPath, before = cardAt(path)?.name, saved = await save(), after = cardAt(saved);
+  if (before !== undefined && after && after.name !== before) await offerRename(before, after.name);
+}
+
+async function offerRename(from: string, to: string) {
+  const others = state.cards.map((c) => c.name).filter((n) => n !== from);
+  const found = state.cards.flatMap((card) => {
+    const summary = replaceName(String(value(card, "summary") ?? ""), from, to, others), body = replaceName(bodyOf(card), from, to, others);
+    const places = [...summary.places, ...body.places];
+    return places.length ? [{ path: card.path, places, box: h("input", { type: "checkbox", checked: true }) }] : [];
+  });
+  if (!found.length) return;
+  const place = ({ before, after }: { before: string; after: string }) => h("p", { className: "hint" }, `…${before}`, h("del", {}, from), " ", h("ins", {}, to), `${after}…`);
+  if (!await choose(`Replace “${from}” in the texts too?`, [{ label: "Replace", value: true }, { label: "Not now", value: false }],
+    h("p", {}, `${countOf(found.length, "card")} still ${found.length === 1 ? "has" : "have"} the former name. The keys do not change.`),
+    h("div", { className: "report" }, ...found.map(({ path, places, box }) => h("div", {},
+      h("label", { className: "checkbox" }, box, `${iconOf(cardAt(path)!)} ${nameAt(path)}`),
+      ...places.slice(0, 3).map(place), places.length > 3 && h("p", { className: "hint" }, `and ${places.length - 3} more`)))))) return;
+  let done = 0, unsaved = 0;
+  for (const { path, box } of found) {
+    const card = cardAt(path);
+    if (!box.checked || !card) continue;
+    const summary = replaceName(String(value(card, "summary") ?? ""), from, to, others), body = replaceName(bodyOf(card), from, to, others);
+    const hadDraft = drafts.has(path);
+    if (summary.places.length) change(card, "summary", summary.text);
+    if (body.places.length) changeBody(card, body.text);
+    if (hadDraft) unsaved++; // the user did not ask to save the rest
+    else await save(path);
+    done++;
+  }
+  renderEditor();
+  toast(`${to} replaces ${from} in ${countOf(done, "card")}${unsaved ? `. ${unsaved} of them had other changes, and still ${unsaved === 1 ? "has" : "have"} to be saved` : ""}`);
 }
 let detailsOpen = false;
 
@@ -1305,7 +1369,7 @@ function renderActions() {
   ]));
   if (!card) return;
   actions.replaceChildren(
-    h("button", { className: "primary", disabled: !draft || Boolean(conflict), title: "Ctrl+S", onclick: () => void attempt(() => save()) }, "Save"),
+    h("button", { className: "primary", disabled: !draft || Boolean(conflict), title: "Ctrl+S", onclick: () => void attempt(saveOpen) }, "Save"),
     h("button", { disabled: !draft, onclick: discard }, "Revert"));
 }
 
@@ -1790,21 +1854,29 @@ async function writeWithAi(card: CardView) {
   const hasSections = path !== WORLD_CARD && headingsToFill(text, tagsOf(card)).length > 0, toSort = hasSections && beforeHeadings(text) !== "";
   const organize = h("input", { type: "checkbox", checked: hasSections });
   const draft = drafts.get(path), edit = draft && { fields: draft.fields, body: draft.body };
-  const contextNow = () => api<AiContext>("ai/context", { path, edit, sections: organize.checked });
+  let idea: HTMLTextAreaElement | undefined;
+  const contextNow = () => api<AiContext>("ai/context", { path, edit, idea: idea?.value, sections: organize.checked });
   const context = await contextNow();
   dismiss();
 
   const dialog = $<HTMLDialogElement>("dialog"), error = h("p", { className: "form-error", role: "alert" });
-  const idea = h("textarea", { rows: 2, required: !toSort, autofocus: true, value: isEmpty ? String(value(card, "summary") ?? "") : "",
+  const box = h("textarea", { rows: 2, required: !toSort, autofocus: true, value: isEmpty ? String(value(card, "summary") ?? "") : "",
     placeholder: isEmpty ? "A retired smuggler who now teaches children to swim" : toSort ? "Optional: shorter, and give them a secret" : "Shorter, and give them a secret" });
-  const sent = h("pre", {}, context.text), sentSize = h("summary"), showSent = ({ names, text: all, tokens }: AiContext) => {
+  const sent = h("pre", {}, context.text), sentSize = h("summary"), showSent = ({ names, mentioned, text: all, tokens }: AiContext) => {
     sent.textContent = all;
-    sentSize.textContent = `Sent to your AI provider: what you write above, and ${listed(names)} (~${tokens} tokens)`;
+    sentSize.textContent = `Sent to your AI provider: what you write above, ${mentioned.length ? "" : "and "}${listed(names)}${mentioned.length ? `, and a few words on ${listed(mentioned)}` : ""} (~${tokens} tokens)`;
   };
   showSent(context);
+  idea = box;
+  // A card that the request names goes along too.
+  let ideaTimer = 0;
+  box.oninput = () => {
+    clearTimeout(ideaTimer);
+    ideaTimer = window.setTimeout(() => void attempt(async () => { if (box.isConnected) showSent(await contextNow()); }), 400);
+  };
   organize.onchange = () => {
-    idea.required = !(toSort && organize.checked); // sorting the text is a request by itself
-    if (toSort) idea.placeholder = `${idea.required ? "S" : "Optional: s"}horter, and give them a secret`;
+    box.required = !(toSort && organize.checked); // sorting the text is a request by itself
+    if (toSort) box.placeholder = `${box.required ? "S" : "Optional: s"}horter, and give them a secret`;
     void attempt(async () => showSent(await contextNow()));
   };
   const suggestion = h("textarea", { id: "suggestion", rows: 12 }), size = h("span", { className: "mark" }), note = h("p", { className: "hint" });
@@ -1851,7 +1923,7 @@ async function writeWithAi(card: CardView) {
   };
   const show = () => {
     const busy = running !== undefined, again = !versions.hidden;
-    idea.disabled = organize.disabled = suggestion.disabled = extras.disabled = write.disabled = use.disabled = busy;
+    box.disabled = organize.disabled = suggestion.disabled = extras.disabled = write.disabled = use.disabled = busy;
     write.textContent = busy ? "Writing…" : again ? "Try again" : "Write";
     write.className = again ? "" : "primary push";
     use.hidden = !again;
@@ -1862,7 +1934,7 @@ async function writeWithAi(card: CardView) {
     error.textContent = note.textContent = "";
     show();
     try {
-      const result = await api<Suggestion>("ai/suggest", { path, edit, idea: idea.value, sections: organize.checked }, mine.signal);
+      const result = await api<Suggestion>("ai/suggest", { path, edit, idea: box.value, sections: organize.checked }, mine.signal);
       suggestion.value = result.text;
       versions.hidden = false;
       dialog.classList.add("wide");
@@ -1879,7 +1951,7 @@ async function writeWithAi(card: CardView) {
   };
   dialog.replaceChildren(h("form", { onsubmit: (e: Event) => { e.preventDefault(); void send(); } },
     h("h2", {}, `Write ${nameOf(card)} with AI`),
-    field(isEmpty ? "Your idea" : "What to change", idea),
+    field(isEmpty ? "Your idea" : "What to change", box),
     hasSections && h("label", { className: "checkbox" }, organize, "Organize into sections"),
     h("details", {}, sentSize, sent),
     versions, extras, note, error,
@@ -1986,7 +2058,7 @@ function aiSettings(settings: ToolSettings): Child[] {
     field("Provider", provider), urlField,
     h("div", { className: "field" }, field("API key", key), keyHint, folderButton("ai")),
     h("div", { className: "field" }, field("Model", model), names, modelHint),
-    h("p", { className: "hint" }, "What you ask is sent to this provider, with the card, the cards that contain it and the card of the world. None of your texts is sent before that. The provider may charge for each request, even a test."),
+    h("p", { className: "hint" }, "What you ask is sent to this provider, with the card, the cards that contain it, the card of the world and a few words on the cards that are mentioned. None of your texts is sent before that. The provider may charge for each request, even a test."),
   ], async () => {
     saved(await api<ToolSettings>("tool/ai", fields()));
     return ai.ready ? "Saved. “Write with AI” is at the top of each card." : "Saved. It still needs a key.";
@@ -2069,7 +2141,7 @@ $("tab-bots").onclick = () => showTab("bots");
 $("sim-text").oninput = schedulePreview;
 $("import").onclick = () => void attempt(importWorld);
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void attempt(() => (tab === "bots" ? saveBot() : save())); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void attempt(() => (tab === "bots" ? saveBot() : saveOpen())); }
 });
 window.addEventListener("popstate", () => {
   if (!worldOpen()) return;

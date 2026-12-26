@@ -73,11 +73,21 @@ test("the settings can only be changed from this computer", async () => {
 
 test("the model gets the card, those that contain it and the world, with what is not saved", () => {
   const path = "factions/ferry-guild/ines-corran.md";
-  const { names, text } = aiContext(universe, path, { fields: {}, body: "An unsaved text." });
+  const { names, text } = aiContext(universe, { path, edit: { fields: {}, body: "An unsaved text." } });
   assert.deepEqual(names, ["Ines Corran", "Ferry Guild", "Saltmere"]);
   assert.match(text, /An unsaved text\./);
   assert.match(text, /has run the crossing/);
   assert.doesNotMatch(text, /Odile Marsh, 61/); // not a card around it
+});
+
+test("the cards that the text or the request mention go along in a few words", () => {
+  const path = "locations/harbor/net-loft.md", ask = (body: string, idea?: string) => aiContext(universe, { path, idea, edit: { fields: {}, body } });
+  const bell = ask("Close to the Drowned Bell."), none = ask("An attic. Saltmere, Harbor and Net loft are known.");
+  assert.deepEqual([bell.mentioned, none.mentioned], [["The Drowned Bell"], []]);
+  assert.match(bell.text, /- The Drowned Bell: Inn built around/);
+  const odile = ask("", "Owned by Odile Marsh");
+  assert.deepEqual(odile.mentioned, ["Odile Marsh"]);
+  assert.match(odile.text, /- Odile Marsh: .{100,300}…\n/); // no short description: the start of the text
 });
 
 test("a suggestion is cleaned, keeps the lists, and writes nothing", async () => {

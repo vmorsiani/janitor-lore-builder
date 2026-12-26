@@ -36,6 +36,7 @@ const STATIC: Record<string, [file: string, type: string]> = {
   "/core/sections.js": [join(LIB, "core", "sections.js"), "text/javascript"],
   "/core/tree.js": [join(LIB, "core", "tree.js"), "text/javascript"],
   "/core/bot-fields.js": [join(LIB, "core", "bot-fields.js"), "text/javascript"],
+  "/core/mentions.js": [join(LIB, "core", "mentions.js"), "text/javascript"],
   "/core/names.js": [join(LIB, "core", "names.js"), "text/javascript"],
 };
 const { version } = JSON.parse(readFileSync(join(LIB, "..", "package.json"), "utf8")) as { version: string };
@@ -176,7 +177,7 @@ export function createLoreServer(recent = new RecentWorlds(), startConfig: Confi
     "/api/world/restore": (b) => ({ root: restoreWorld(b.folder, recent) }),
   };
   const worldActions: Record<string, (universe: Universe, b: any, signal: AbortSignal) => unknown> = {
-    "/api/ai/context": (u, b) => aiContext(u, b.path, b.edit, b.sections !== false),
+    "/api/ai/context": (u, b) => aiContext(u, b),
     "/api/ai/suggest": (u, b, signal) => suggestText(u, ai.read(), b, signal),
     "/api/preview": preview,
     "/api/save": (u, b) => saveCard(u, b.path, b.hash, b.edit),
